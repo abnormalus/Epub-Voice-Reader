@@ -206,7 +206,7 @@ button { border-radius: .9rem; }
 }
 
 .site-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .55rem; }
-#preferences-open { margin-inline-start: auto; }
+#preferences-open { display: grid; place-items: center; width: 2.75rem; padding: 0; margin-inline-start: auto; }
 #preferences {
   width: min(28rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem);
   padding: clamp(.9rem, 4vw, 1.5rem); border: 1px solid var(--border);
