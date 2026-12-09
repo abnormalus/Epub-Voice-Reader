@@ -146,7 +146,8 @@ def cover(book_id):
 @app.get("/read/<int:book_id>")
 def reader(book_id):
     record, _, _ = open_book(book_id)
-    return render_template("player.html", book_id=book_id, title=record["title"])
+    cover = record["has_cover"] and book_file(library_root, record, "cover.jpg")
+    return render_template("player.html", book_id=book_id, title=record["title"], has_cover=bool(cover))
 
 
 @app.get("/api/books/<int:book_id>")

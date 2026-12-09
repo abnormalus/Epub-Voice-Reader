@@ -6,7 +6,10 @@ const bookmarkStatus = document.querySelector('#bookmark-status')
 const bookmarkList = document.querySelector('#bookmarks')
 const bookmarkAdd = document.querySelector('#bookmark-add')
 const audio = document.querySelector('audio')
-const start = document.querySelector('#start')
+const playToggle = document.querySelector('#start')
+const seek = document.querySelector('#seek')
+const elapsed = document.querySelector('#elapsed')
+const durationLabel = document.querySelector('#duration')
 const buffer = document.querySelector('#buffer')
 const status = document.querySelector('#status')
 const connection = document.querySelector('#connection')
@@ -26,6 +29,34 @@ const forward = document.querySelector('#forward')
 
 function updateTransport() {
   back.disabled = forward.disabled = !started || Boolean(jumpRequest)
+  const playing = !audio.paused && !audio.ended
+  playToggle.classList.toggle('is-playing', playing)
+  playToggle.setAttribute('aria-label', playing ? 'Pause' : 'Play')
+  playToggle.title = playing ? 'Pause' : 'Play'
+}
+
+function formatTime(seconds) {
+  const whole = Math.floor(seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}
+
+function updateTimeline() {
+  const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0
+  seek.disabled = !duration
+  seek.max = duration || 1
+  seek.value = duration ? audio.currentTime : 0
+  seek.setAttribute('aria-valuetext', `${formatTime(Number(seek.value))} of ${formatTime(duration)}`)
+  elapsed.textContent = formatTime(Number(seek.value))
+  durationLabel.textContent = formatTime(duration)
+}
+
+function playAudio() {
+  autoplay = true
+  audio.play().then(() => { status.textContent = '' }).catch(() => {
+    autoplay = false
+    status.textContent = 'Press Play to resume listening.'
+    updateTransport()
+  })
 }
 
 function playbackWindow() {
@@ -122,7 +153,7 @@ document.querySelector('#bookmark-form').addEventListener('submit', async event 
 function showBuffer() {
   const seconds = Math.min(ahead, Math.floor(bufferedSeconds()))
   document.querySelector('#buffer-meter').value = seconds
-  buffer.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} buffered ahead`
+  buffer.textContent = `${formatTime(seconds)} buffered ahead`
 }
 
 function discard(index) {
@@ -159,10 +190,10 @@ function playCurrent() {
     audio.onloadedmetadata = null
     if (resume > 0) audio.currentTime = Math.min(resume, audio.duration)
     resume = 0
-    if (autoplay) audio.play().catch(() => { status.textContent = 'Press Play to resume listening.' })
+    updateTimeline()
+    if (autoplay) playAudio()
   }
   audio.src = clip.url
-  audio.hidden = false
   status.textContent = ''
   return true
 }
@@ -240,7 +271,7 @@ async function jump(offset) {
   } catch (error) {
     if (controller.signal.aborted) return
     status.textContent = error.message
-    if (wasPlaying) audio.play().catch(() => {})
+    if (wasPlaying) playAudio()
   } finally {
     if (jumpRequest === controller) {
       jumpRequest = undefined
@@ -260,6 +291,7 @@ forward.addEventListener('click', () => jump(30))
 audio.addEventListener('ended', () => {
   if (current + 1 >= book.clips) {
     save()
+    updateTransport()
     status.textContent = 'End of book.'
     return
   }
@@ -278,6 +310,7 @@ audio.addEventListener('ended', () => {
   fill()
 })
 audio.addEventListener('timeupdate', () => {
+  updateTimeline()
   if (!jumpRequest) pruneBuffer()
   showBuffer()
   // Refill in batches so hovering around the target does not trigger constant fetches.
@@ -287,7 +320,16 @@ audio.addEventListener('timeupdate', () => {
     lastSaved = Date.now()
   }
 })
-audio.addEventListener('pause', save)
+audio.addEventListener('play', updateTransport)
+audio.addEventListener('pause', () => {
+  updateTransport()
+  save()
+})
+audio.addEventListener('emptied', updateTimeline)
+seek.addEventListener('input', () => {
+  if (!seek.disabled) audio.currentTime = Number(seek.value)
+})
+seek.addEventListener('change', () => save())
 window.addEventListener('pagehide', save)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') save()
@@ -306,13 +348,23 @@ window.addEventListener('online', () => {
 function beginListening() {
   started = true
   autoplay = true
-  start.hidden = true
   updateTransport()
   status.textContent = 'Preparing audio…'
   fill()
 }
 
-start.addEventListener('click', beginListening)
+playToggle.addEventListener('click', () => {
+  if (!started) beginListening()
+  else if (!audio.paused && !audio.ended) {
+    autoplay = false
+    audio.pause()
+  } else if (audio.readyState > 0 && audio.getAttribute('src')) {
+    playAudio()
+  } else {
+    autoplay = true
+    fill()
+  }
+})
 
 try {
   const response = await fetch(api)
@@ -346,8 +398,7 @@ try {
   bookmarkAdd.disabled = false
   showBookmarks()
   document.querySelector('#title').textContent = book.title
-  start.textContent = current > 0 || resume > 0 ? 'Resume listening' : 'Start listening'
-  start.disabled = false
+  playToggle.disabled = false
   restartBook.disabled = false
   restartChapter.disabled = false
   showBuffer()

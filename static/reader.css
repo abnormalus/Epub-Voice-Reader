@@ -113,3 +113,59 @@ p[role="status"]:empty { display: none; }
 @media (max-width: 24rem) {
   .selectors { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The cover and transport share a single listening surface. */
+button { border-radius: .9rem; }
+.now-playing { text-align: center; }
+.player-cover {
+  display: block;
+  width: min(46vw, 11rem);
+  aspect-ratio: 2 / 3;
+  margin: .25rem auto 1rem;
+  object-fit: contain;
+  border-radius: .85rem;
+  box-shadow: 0 12px 26px color-mix(in srgb, var(--ink) 24%, transparent);
+}
+.cover-placeholder {
+  display: grid; place-items: center;
+  border: 1px solid var(--border); background: var(--surface-soft);
+  color: var(--accent); font-size: 2.5rem;
+}
+.now-playing h1 { font-size: clamp(1.65rem, 5vw, 2.8rem); margin-bottom: 1rem; }
+.player-timeline {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .6rem; align-items: center; max-width: 34rem; margin-inline: auto;
+  color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums;
+}
+.player-timeline input {
+  border: 0; background: transparent; padding: 0; margin: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+.playback-actions {
+  display: flex; align-items: center; justify-content: center;
+  gap: clamp(.6rem, 4vw, 1.15rem); margin: .4rem 0 1.1rem;
+}
+.round-button {
+  display: grid; place-items: center; flex: none;
+  inline-size: clamp(3rem, 14vw, 3.6rem);
+  aspect-ratio: 1; padding: 0; border-radius: 50%;
+}
+#start.play-toggle {
+  margin: 0;
+  inline-size: clamp(3.65rem, 17vw, 4.45rem);
+  box-shadow: 0 .4rem 1rem color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.round-button:hover:not(:disabled) { background: var(--surface); }
+.jump-icon { position: relative; display: grid; place-items: center; inline-size: 2rem; block-size: 2rem; }
+.jump-icon > span { font-size: 1.85rem; line-height: 1; transform: translateY(-.28rem); }
+.jump-icon small { position: absolute; bottom: .05rem; font-size: .64rem; font-weight: 750; }
+.play-icon {
+  display: block; inline-size: 0; block-size: 0; margin-left: .2rem;
+  border-block: .54rem solid transparent; border-inline-start: .85rem solid currentColor;
+}
+.is-playing .play-icon {
+  inline-size: .82rem; block-size: 1.05rem; margin: 0; border-block: 0;
+  border-inline: .24rem solid currentColor;
+}
+.reader-options { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.transport { grid-template-columns: repeat(2, minmax(0, 1fr)); }

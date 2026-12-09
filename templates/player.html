@@ -3,26 +3,49 @@
 {% block content %}
 <section class="reader" id="reader" data-book-id="{{ book_id }}">
   <a class="back-link" href="/">← Library</a>
-  <h1 id="title">{{ title }}</h1>
   <div class="player-panel">
-  <div class="selectors">
-    <label>Voice <select id="voice" disabled></select></label>
-    <label>Chapter <select id="chapter" disabled></select></label>
-  </div>
-  <button id="start" disabled>Start listening</button>
-  <audio controls hidden></audio>
-  <div class="transport" aria-label="Playback navigation" role="group">
-    <button id="restart-book" disabled>Restart book</button>
-    <button id="restart-chapter" disabled>Restart chapter</button>
-    <button id="back" disabled><span aria-hidden="true">↶</span> Back 30s</button>
-    <button id="forward" disabled><span aria-hidden="true">↷</span> Skip 30s</button>
-  </div>
-  <div class="buffer-row">
-    <progress id="buffer-meter" max="300" value="0" aria-label="Audio buffered ahead"></progress>
-    <p id="buffer">Loading book…</p>
-  </div>
-  <p id="status" role="status"></p>
-  <p id="connection" role="status"></p>
+    <div class="now-playing">
+      {% if has_cover %}
+      <img class="player-cover" src="{{ url_for('cover', book_id=book_id) }}" alt="">
+      {% else %}
+      <div class="player-cover cover-placeholder" aria-hidden="true">▤</div>
+      {% endif %}
+      <h1 id="title">{{ title }}</h1>
+    </div>
+    <audio preload="metadata" hidden></audio>
+    <div class="player-timeline">
+      <span id="elapsed" aria-hidden="true">0:00</span>
+      <input id="seek" type="range" min="0" max="1" value="0" step="0.1"
+             aria-label="Position in the current passage" disabled>
+      <span id="duration" aria-hidden="true">0:00</span>
+    </div>
+    <div class="playback-actions" aria-label="Playback controls" role="group">
+      <button id="back" class="round-button" aria-label="Back 30 seconds" title="Back 30 seconds" disabled>
+        <span class="jump-icon" aria-hidden="true"><span>↶</span><small>30</small></span>
+      </button>
+      <button id="start" class="round-button play-toggle" aria-label="Play" title="Play" disabled>
+        <span class="play-icon" aria-hidden="true"></span>
+      </button>
+      <button id="forward" class="round-button" aria-label="Forward 30 seconds" title="Forward 30 seconds" disabled>
+        <span class="jump-icon" aria-hidden="true"><span>↷</span><small>30</small></span>
+      </button>
+    </div>
+    <div class="buffer-row">
+      <progress id="buffer-meter" max="300" value="0" aria-label="Audio buffered ahead"></progress>
+      <p id="buffer">Loading book…</p>
+    </div>
+    <p id="status" role="status"></p>
+    <p id="connection" role="status"></p>
+    <div class="reader-options">
+      <div class="selectors">
+        <label>Voice <select id="voice" disabled></select></label>
+        <label>Chapter <select id="chapter" disabled></select></label>
+      </div>
+      <div class="transport" aria-label="Restart options" role="group">
+        <button id="restart-book" disabled>Restart book</button>
+        <button id="restart-chapter" disabled>Restart chapter</button>
+      </div>
+    </div>
   </div>
   <section class="bookmark-panel" aria-labelledby="bookmark-heading">
     <h2 id="bookmark-heading">Bookmarks</h2>
