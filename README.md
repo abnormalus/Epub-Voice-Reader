@@ -41,6 +41,11 @@ Search covers Calibre titles, authors, tags, and a text or enumeration custom
 column named Genre or Genres, if present. The Author and Genre or tag filters
 can be combined with search. The library lists books with an EPUB format.
 
+In the reader, **Find ahead in book** searches chapter titles and the EPUB
+text from your listening position. Open a match to jump to that passage.
+Try a chapter title or words you expect near the start of the story to
+skip front matter.
+
 The player follows the EPUB table of contents, autosaves progress, and loads
 the saved position when a book is reopened. If the browser blocks autoplay,
 press Play. Use Restart book, Restart chapter, or the 30-second jump buttons

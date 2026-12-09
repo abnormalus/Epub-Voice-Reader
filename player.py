@@ -3,7 +3,9 @@
 import io
 import math
 import os
+import re
 import sqlite3
+from bisect import bisect_right
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
@@ -167,6 +169,50 @@ def metadata(book_id):
         defaultVoice=DEFAULT_VOICE, progress=progress, bookmarks=bookmarks,
         voices=[voice_option(voice) for voice in voices],
     )
+
+
+def find_ahead(passages, chapters, query, start, limit=12):
+    terms = re.findall(r"\w+", query)
+    if not terms:
+        return []
+    pattern = re.compile(r"(?<!\w)" + r"[^\w]+".join(map(re.escape, terms)) + r"(?!\w)", re.IGNORECASE)
+    matches = {}
+    for chapter in chapters:
+        if chapter["clip"] >= start and pattern.search(chapter["title"]):
+            matches[chapter["clip"]] = {"clip": chapter["clip"], "title": chapter["title"]}
+
+    # Search the stitched text so a phrase can span two audio passages.
+    offsets = [0]
+    for passage in passages[start:]:
+        offsets.append(offsets[-1] + len(passage) + 1)
+    text = " ".join(passages[start:])
+    chapter_starts = [chapter["clip"] for chapter in chapters]
+    for match in pattern.finditer(text):
+        index = start + bisect_right(offsets, match.start()) - 1
+        if index in matches:
+            continue
+        chapter = chapters[max(0, bisect_right(chapter_starts, index) - 1)]
+        left = max(0, match.start() - 60)
+        right = min(len(text), match.end() + 75)
+        matches[index] = {
+            "clip": index,
+            "title": chapter["title"],
+            "excerpt": ("…" if left else "") + text[left:right].strip()
+                       + ("…" if right < len(text) else ""),
+        }
+        if sum("excerpt" in item for item in matches.values()) >= limit:
+            break
+    return [matches[index] for index in sorted(matches)[:limit]]
+
+
+@app.get("/api/books/<int:book_id>/find")
+def search_book(book_id):
+    _, passages, chapters = open_book(book_id)
+    query = request.args.get("q", "").strip()
+    start = request.args.get("from", 0, type=int)
+    if not 1 <= len(query) <= 100 or not 0 <= start <= len(passages):
+        abort(422, "Enter a word or phrase up to 100 characters.")
+    return jsonify(results=find_ahead(passages, chapters, query, start))
 
 
 @app.get("/api/books/<int:book_id>/audio/<voice>/<int:index>")

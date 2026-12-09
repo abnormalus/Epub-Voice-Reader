@@ -169,3 +169,11 @@ button { border-radius: .9rem; }
 }
 .reader-options { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
 .transport { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.find-panel summary { cursor: pointer; font-weight: 700; }
+.find-form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: .85rem; }
+.find-form label { flex: 1 1 12rem; }
+#find-results { list-style: none; padding: 0; }
+#find-results:empty { display: none; }
+#find-results li { border-top: 1px solid var(--border); padding: .65rem 0; }
+#find-results li p { margin: 0 0 .5rem; color: var(--muted); overflow-wrap: anywhere; }

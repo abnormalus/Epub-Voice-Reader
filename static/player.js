@@ -281,6 +281,52 @@ async function jump(offset) {
   }
 }
 
+const findStatus = document.querySelector('#find-status')
+const findResults = document.querySelector('#find-results')
+const findSubmit = document.querySelector('#find-submit')
+
+document.querySelector('#find-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const query = document.querySelector('#find-query').value.trim()
+  if (!query || findSubmit.disabled) return
+  findSubmit.disabled = true
+  findResults.replaceChildren()
+  findStatus.textContent = 'Searching ahead…'
+  const from = current + (currentPosition().second > 0 ? 1 : 0)
+  const params = new URLSearchParams({q: query, from})
+  try {
+    const response = await fetch(`${api}/find?${params}`, {signal: AbortSignal.timeout(15000)})
+    if (!response.ok) throw new Error()
+    const {results} = await response.json()
+    findStatus.textContent = results.length
+      ? `${results.length} ${results.length === 1 ? 'match' : 'matches'} ahead.`
+      : 'No matches ahead from that position.'
+    for (const result of results) {
+      const item = document.createElement('li')
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.textContent = `Jump to ${result.title}`
+      button.addEventListener('click', () => {
+        changePosition(result.clip)
+        if (!started) beginListening()
+        findStatus.textContent = `Moved to ${result.title}.`
+        playToggle.focus()
+      })
+      item.append(button)
+      if (result.excerpt) {
+        const excerpt = document.createElement('p')
+        excerpt.textContent = result.excerpt
+        item.prepend(excerpt)
+      }
+      findResults.append(item)
+    }
+  } catch {
+    findStatus.textContent = 'Could not search the book. Try again when connected.'
+  } finally {
+    findSubmit.disabled = false
+  }
+})
+
 voice.addEventListener('change', () => changePosition(current))
 chapter.addEventListener('change', () => changePosition(Number(chapter.value)))
 restartBook.addEventListener('click', () => changePosition(0))
@@ -396,6 +442,7 @@ try {
   voice.disabled = false
   chapter.disabled = false
   bookmarkAdd.disabled = false
+  findSubmit.disabled = false
   showBookmarks()
   document.querySelector('#title').textContent = book.title
   playToggle.disabled = false

@@ -47,6 +47,17 @@
       </div>
     </div>
   </div>
+  <details class="bookmark-panel find-panel">
+    <summary>Find ahead in book</summary>
+    <form id="find-form" class="find-form">
+      <label>Word or phrase
+        <input id="find-query" type="search" placeholder="Chapter 1, or a phrase" maxlength="100" required>
+      </label>
+      <button id="find-submit" disabled>Find ahead</button>
+    </form>
+    <p id="find-status" role="status"></p>
+    <ul id="find-results"></ul>
+  </details>
   <section class="bookmark-panel" aria-labelledby="bookmark-heading">
     <h2 id="bookmark-heading">Bookmarks</h2>
     <form id="bookmark-form">
