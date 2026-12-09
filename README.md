@@ -70,6 +70,26 @@ then run `docker rm -f kokoro-reader` before repeating the run command.
 Keep the same `reader-data/` directory to retain bookmarks and progress.
 Use `docker logs kokoro-reader` to inspect startup.
 
+## Unraid template
+
+The [Unraid template](unraid/epub-voice-reader.xml) supplies the port mapping,
+CPU quota, and library, model, and reader-data paths for a Docker Hub install.
+
+Before starting the template container, run this from the source checkout
+on Unraid to prepare its default model directory:
+
+```sh
+sh scripts/download-models.sh /mnt/user/appdata/epub-voice-reader/models
+```
+
+Set **Calibre library** to the host folder containing `metadata.db` and the
+Calibre author folders. The default Web UI port is **8085**. If you are
+replacing an existing instance, point **Reader data** to the same directory
+as its `/data` mount to keep your bookmarks and progress.
+
+The template becomes searchable in the Apps tab after Community Applications
+accepts the listing.
+
 ## Use the reader
 
 - Search by title, author, tag, or a Calibre text or enumeration column named

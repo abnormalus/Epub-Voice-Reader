@@ -1,9 +1,9 @@
 #!/bin/sh
-# Download the tested Kokoro model and voice pack into this checkout.
+# Download the tested Kokoro assets into the selected directory or this checkout.
 set -eu
 
 project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-model_dir="$project_dir/models"
+model_dir="${1:-$project_dir/models}"
 release=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1
 mkdir -p "$model_dir"
 

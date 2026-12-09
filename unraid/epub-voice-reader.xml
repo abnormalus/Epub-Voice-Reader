@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Container version="2">
+  <Name>Epub Voice Reader</Name>
+  <Repository>abnormalus/epub-voice-reader:latest</Repository>
+  <Registry>https://hub.docker.com/r/abnormalus/epub-voice-reader</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Project>https://github.com/abnormalus/Epub-Voice-Reader</Project>
+  <Support>https://github.com/abnormalus/Epub-Voice-Reader/issues</Support>
+  <ReadMe>https://github.com/abnormalus/Epub-Voice-Reader#unraid-template</ReadMe>
+  <Overview>Browse your Calibre library and listen to EPUBs aloud with local Kokoro text-to-speech. Search titles, jump to chapters, save bookmarks, and resume from recent books in the browser.</Overview>
+  <Requires>A readable Calibre library folder containing metadata.db and DRM-free EPUBs, plus the Kokoro model and voice pack. Follow the setup guide to download the model files before starting the container.</Requires>
+  <Category>Tools:Utilities</Category>
+  <ExtraSearchTerms>epub ebook ebooks audiobook audiobooks calibre kokoro narration tts read-aloud text-to-speech</ExtraSearchTerms>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/abnormalus/Epub-Voice-Reader/main/static/icons/reader-512.png</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/abnormalus/Epub-Voice-Reader/main/unraid/epub-voice-reader.xml</TemplateURL>
+  <ExtraParams>--cpus=0.75</ExtraParams>
+  <Config Name="Web UI port" Target="8080" Default="8085" Mode="tcp" Description="Host port for the browser player." Type="Port" Display="always" Required="true" Mask="false">8085</Config>
+  <Config Name="Calibre library" Target="/library" Default="" Mode="ro" Description="Absolute host directory containing Calibre metadata.db and the author folders." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Kokoro models" Target="/models" Default="/mnt/user/appdata/epub-voice-reader/models" Mode="ro" Description="Directory containing kokoro-v1.0.onnx and voices-v1.0.bin. Download them using the setup guide." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/epub-voice-reader/models</Config>
+  <Config Name="Reader data" Target="/data" Default="/mnt/user/appdata/epub-voice-reader/data" Mode="rw" Description="Persistent database for bookmarks and reading progress. Keep this path when upgrading." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/epub-voice-reader/data</Config>
+</Container>

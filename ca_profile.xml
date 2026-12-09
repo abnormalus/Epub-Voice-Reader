@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CommunityApplications>
+  <Profile>Epub Voice Reader is a self-hosted Calibre library browser and local EPUB narrator. Use GitHub Issues for setup questions and bug reports.</Profile>
+  <Icon>https://raw.githubusercontent.com/abnormalus/Epub-Voice-Reader/main/static/icons/reader-512.png</Icon>
+  <WebPage>https://github.com/abnormalus/Epub-Voice-Reader</WebPage>
+  <Forum>https://github.com/abnormalus/Epub-Voice-Reader/issues</Forum>
+</CommunityApplications>
