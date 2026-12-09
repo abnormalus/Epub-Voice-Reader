@@ -139,7 +139,7 @@ class KokoroGPU:
             yield np.asarray(result.audio, dtype="<f4")
 
 
-def export_book(source, target, voice, engine, ffmpeg):
+def export_book(source, target, voice, engine, ffmpeg, on_progress=None):
     passages, chapters = prepare_book(source)
     narrator = voice.split("_", 1)[1].replace("_", " ").title() + " (Kokoro)"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -166,6 +166,8 @@ def export_book(source, target, voice, engine, ffmpeg):
                         frames += pcm.size
                     if frames == previous_frames:
                         raise RuntimeError(f"Kokoro returned no audio for passage {index + 1}.")
+                    if on_progress:
+                        on_progress(index + 1, len(passages))
             finally:
                 encoder.stdin.close()
             if encoder.wait():
@@ -196,12 +198,30 @@ def export_book(source, target, voice, engine, ffmpeg):
         work.rename(target)
 
 
+def find_jobs(sources, output):
+    jobs = {}
+    for item in sources:
+        source = item.resolve()
+        if not source.exists():
+            raise ValueError(f"Input does not exist: {source}")
+        candidates = sorted(source.rglob("*")) if source.is_dir() else [source]
+        for path in candidates:
+            if not path.is_file() or path.suffix.lower() != ".epub" or path.name.startswith("._"):
+                continue
+            relative = path.relative_to(source) if source.is_dir() else Path(path.name)
+            jobs.setdefault(path.resolve(), output / relative.parent / relative.stem)
+    if len(set(jobs.values())) != len(jobs):
+        raise ValueError("Two EPUBs would write to the same output folder. Run their source folders separately.")
+    return jobs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="An EPUB or a folder to scan recursively")
+    parser.add_argument("source", type=Path, nargs="+", help="EPUBs or folders to scan recursively")
     parser.add_argument("output", type=Path, help="Audiobook output folder")
     parser.add_argument("--settings", type=Path, help="Voice JSON exported from Reader Preferences")
     parser.add_argument("--voice", help="Override the voice, for example bm_george")
+    parser.add_argument("--progress", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     if platform.system() != "Darwin" or platform.machine() != "arm64":
@@ -217,19 +237,22 @@ def main():
     except (OSError, ValueError, AttributeError) as error:
         parser.error(str(error))
 
-    source, output = args.source.resolve(), args.output.resolve()
-    directory = source.is_dir()
-    paths = (sorted(path for path in source.rglob("*") if path.is_file() and
-                    path.suffix.lower() == ".epub" and not path.name.startswith("._"))
-             if directory else [source] if source.is_file() and source.suffix.lower() == ".epub" else [])
-    if not paths:
+    try:
+        jobs = find_jobs(args.source, args.output.resolve())
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if not jobs:
         parser.error("No EPUB files found.")
 
+    def report(event, **fields):
+        if args.progress:
+            print("@progress " + json.dumps({"event": event, **fields}), flush=True)
+
+    report("batch", total=len(jobs))
     engine = None
     failed = 0
-    for path in paths:
-        relative = path.relative_to(source) if directory else Path(path.name)
-        target = output / relative.parent / relative.stem
+    for index, (path, target) in enumerate(jobs.items()):
+        report("book", title=path.stem, completed=index)
         if target.exists():
             if (target / (target.name + ".m4b")).is_file():
                 print(f"Skipping completed audiobook: {target}", flush=True)
@@ -244,12 +267,15 @@ def main():
             except (ImportError, RuntimeError, OSError) as error:
                 parser.exit(1, f"Could not start Kokoro on Metal: {error}\n")
         try:
-            export_book(path, target, voice, engine, ffmpeg)
+            export_book(path, target, voice, engine, ffmpeg, on_progress=(
+                lambda done, total: report("passage", completed=done, total=total)
+            ) if args.progress else None)
         except Exception as error:
             print(f"{path.name}: {error}", file=sys.stderr, flush=True)
             failed += 1
         else:
             print(f"Saved {target}", flush=True)
+    report("finish", completed=len(jobs), failed=failed)
     return bool(failed)
 
 

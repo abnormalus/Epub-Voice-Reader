@@ -14,10 +14,10 @@ background operation on either platform.
 
 ## Mac batch export for Audiobookshelf
 
-Use an Apple Silicon Mac to turn one EPUB or an entire Calibre folder into
-chaptered M4B audiobooks with Kokoro. The [Mac batch export guide](docs/mac-batch.md)
-shows how to reuse your Reader voice and scan the files into Audiobookshelf for
-Plappa playback.
+Use the **EPUB Audiobook Exporter** window on an Apple Silicon Mac to convert
+folders of EPUBs into chaptered M4B audiobooks with Kokoro. The
+[Mac batch export guide](docs/mac-batch.md) covers the folder picker, voice
+preferences, Terminal usage, and importing into Audiobookshelf for Plappa.
 
 ## Docker prerequisites
 

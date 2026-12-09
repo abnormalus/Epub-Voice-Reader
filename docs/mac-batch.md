@@ -1,12 +1,31 @@
 # Convert EPUBs for Audiobookshelf and Plappa on Mac
 
-The batch exporter runs from the project folder in Terminal on an Apple Silicon
-Mac. It requires native Python 3.12 and FFmpeg. Kokoro synthesizes speech locally
+The batch exporter runs on an Apple Silicon Mac. It requires native Python
+3.12 and FFmpeg. Kokoro synthesizes speech locally
 with MLX on the Metal GPU without the live reader's generation limit. Text
 processing and AAC encoding still use the CPU. The model is downloaded on first
 use and reused for the rest of the batch.
 
-## Install
+## Windowed app
+
+From the project folder, build the app with the Xcode Command Line Tools installed:
+
+```sh
+brew install python@3.12 ffmpeg
+sh scripts/build_mac_batch.sh
+open "dist/EPUB Audiobook Exporter.app"
+```
+
+You can copy the built app to Applications for Finder or Spotlight access.
+The build sets up its Python environment in `~/Library/Application Support/EPUB Audiobook Exporter/venv`.
+
+Click **Add Folders** and hold Command to select several folders in the picker.
+You can also open the picker again to add folders from other locations.
+Open **Preferences** to choose the output folder and voice. The app remembers
+those choices between launches. **Go** starts the queue and shows separate batch
+and current book progress. **Save Log** exports the log shown in the window.
+
+## Terminal setup
 
 From the Epub Voice Reader source folder:
 
@@ -16,7 +35,7 @@ python3.12 -m venv .venv-batch
 .venv-batch/bin/python -m pip install -r requirements-batch-mac.txt
 ```
 
-## Export
+## Export from Terminal
 
 In the Reader's Preferences, choose your default voice and click **Export voice
 for Mac batch conversion**. Pass the downloaded settings file to the command:
