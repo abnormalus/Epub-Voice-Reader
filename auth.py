@@ -17,6 +17,8 @@ from requests import RequestException
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from host_settings import (PEM_LIMIT, HostSettings, https_origin, read_host_settings,
+                           validate_certificate, validate_library, write_host_settings)
 from reader_state import connect
 
 SESSION_SECONDS = 14 * 24 * 60 * 60
@@ -40,8 +42,17 @@ def password_form(form):
 
 def install_auth(app, state_path):
     """Register access routes and enforce authentication before private data is served."""
-    public_url = os.environ.get("READER_PUBLIC_URL", "").strip().rstrip("/")
+    managed = os.environ.get("READER_MANAGED_HOST") == "1"
+    desktop = app.config.get("DESKTOP_READER", False)
+    stored = read_host_settings(state_path) if managed else HostSettings()
+    if stored.library:
+        app.config["CALIBRE_ROOT"] = stored.library
+    proxy_url = os.environ.get("READER_PUBLIC_URL", "").strip().rstrip("/")
+    public_url = proxy_url or stored.origin
     public = bool(public_url)
+    if desktop and not public:
+        # The standalone private listener is loopback-only. Reject DNS rebinding hosts.
+        app.config["TRUSTED_HOSTS"] = ["127.0.0.1", "localhost"]
     if public:
         origin = urlsplit(public_url)
         if (
@@ -93,7 +104,9 @@ def install_auth(app, state_path):
         SESSION_COOKIE_SECURE=public,
         PERMANENT_SESSION_LIFETIME=timedelta(seconds=SESSION_SECONDS),
         SESSION_REFRESH_EACH_REQUEST=False,
-        MAX_CONTENT_LENGTH=8192,
+        MAX_CONTENT_LENGTH=2 * PEM_LIMIT + 16384 if managed else 8192,
+        MAX_FORM_MEMORY_SIZE=65536,
+        MAX_FORM_PARTS=20,
     )
 
     google_id = os.environ.get("READER_GOOGLE_CLIENT_ID", "")
@@ -117,6 +130,9 @@ def install_auth(app, state_path):
         if "csrf" not in session:
             session["csrf"] = secrets.token_urlsafe(32)
         return session["csrf"]
+
+    def can_manage():
+        return g.signed_in or (managed and not public and desktop and request.remote_addr in {"127.0.0.1", "::1"})
 
     def check_csrf():
         token = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token", "")
@@ -183,10 +199,10 @@ def install_auth(app, state_path):
             return None
         with connect(state_path) as db:
             g.owner = db.execute("SELECT * FROM auth_owner WHERE id = 1").fetchone()
-        if g.owner is not None and not public:
+        if g.owner is not None and not public and not desktop:
             abort(503, "Public access is configured. Restore the READER_PUBLIC_URL setting.")
-        g.signed_in = g.owner is not None and signed_in()
-        g.protected = public or g.owner is not None
+        g.signed_in = public and g.owner is not None and signed_in()
+        g.protected = public or (not desktop and g.owner is not None)
         public_endpoints = {
             "auth.login", "auth.setup", "auth.google_login", "auth.google_callback",
         }
@@ -216,10 +232,17 @@ def install_auth(app, state_path):
             response.headers["X-Frame-Options"] = "DENY"
         return response
 
-    def access_page(error=None, status=200, setup=False):
+    def access_page(error=None, status=200, setup=False, notice=None):
+        saved = read_host_settings(state_path) if managed else stored
         return render_template(
-            "access.html", public=public, owner=g.owner, setup=setup,
+            "access.html", public=public, owner=g.owner if public else None, setup=setup,
             can_setup=bool(setup_token), google_ready=google is not None, error=error,
+            owner_exists=g.owner is not None,
+            managed=managed, desktop=desktop, proxy_url=proxy_url, stored=saved,
+            require_setup_token=managed and not can_manage(), notice=notice,
+            library=app.config.get("CALIBRE_ROOT", ""),
+            model_status=app.extensions.get("model_status", lambda: "")(),
+            restart_pending=managed and not proxy_url and saved.origin != public_url,
         ), status
 
     def login_page(error=None, status=200):
@@ -233,8 +256,79 @@ def install_auth(app, state_path):
             return redirect(url_for("auth.setup"))
         return access_page()
 
+    @auth.post("/configuration")
+    def configuration():
+        if not managed:
+            abort(404)
+        if not can_manage():
+            if not setup_token or claim_attempt() is None or not equal(request.form.get("setup_token", ""), setup_token):
+                return access_page("Enter the setup token to change the server configuration.", 403)
+        old = read_host_settings(state_path)
+        owner_credentials = None
+        try:
+            library = validate_library(request.form.get("library", ""))
+            if proxy_url:
+                new = HostSettings(library, old.origin, old.certificate, old.private_key)
+            elif request.form.get("mode") == "private":
+                if public and not desktop:
+                    raise ValueError("Remove public routing before switching a Docker install back to private mode.")
+                new = HostSettings(library)
+            elif request.form.get("mode") == "public":
+                origin = https_origin(request.form.get("origin", ""))
+                cert = request.files.get("certificate")
+                key = request.files.get("private_key")
+                certificate = cert.stream.read(PEM_LIMIT + 1) if cert and cert.filename else old.certificate
+                private_key = key.stream.read(PEM_LIMIT + 1) if key and key.filename else old.private_key
+                if bool(cert and cert.filename) != bool(key and key.filename):
+                    raise ValueError("Upload both the PEM certificate chain and matching private key together.")
+                validate_certificate(origin, certificate, private_key)
+                if not g.owner:
+                    username = request.form.get("username", "").strip()
+                    password, error = password_form(request.form)
+                    if error:
+                        raise ValueError(error)
+                    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username):
+                        raise ValueError("Enter a username with letters, numbers, dots, underscores, or hyphens.")
+                    owner_credentials = (username, generate_password_hash(password))
+                new = HostSettings(library, origin, certificate, private_key)
+            else:
+                raise ValueError("Select private network or public HTTPS mode.")
+        except (ValueError, OSError) as error:
+            return access_page(str(error), 400)
+
+        with connect(state_path) as db:
+            if owner_credentials:
+                db.execute(
+                    "INSERT OR IGNORE INTO auth_owner(id, username, password_hash) VALUES (1, ?, ?)",
+                    owner_credentials,
+                )
+            write_host_settings(db, new)
+        app.config["CALIBRE_ROOT"] = new.library
+        if (old.origin, old.certificate, old.private_key) != (new.origin, new.certificate, new.private_key):
+            if "restart_reader" in app.extensions:
+                app.extensions["restart_reader"]()
+                return render_template("restart.html", destination=app.extensions["restart_destination"]())
+            return access_page(notice="Settings saved. Restart the reader to apply the network and certificate changes.")
+        return redirect(url_for("index"))
+
+    @auth.post("/restart")
+    def restart():
+        if not can_manage() or "restart_reader" not in app.extensions:
+            abort(403)
+        app.extensions["restart_reader"]()
+        return render_template("restart.html", destination=app.extensions["restart_destination"]())
+
+    @auth.post("/stop")
+    def stop():
+        if not desktop or not can_manage() or "stop_reader" not in app.extensions:
+            abort(403)
+        app.extensions["stop_reader"]()
+        return render_template("error.html", message="Reader stopped. Open Epub Reader to start it again.")
+
     @auth.route("/setup", methods=["GET", "POST"])
     def setup():
+        if not public and desktop:
+            return redirect(url_for("auth.settings"))
         if g.owner:
             return redirect(url_for("auth.settings"))
         if not public:
@@ -269,6 +363,8 @@ def install_auth(app, state_path):
 
     @auth.route("/login", methods=["GET", "POST"])
     def login():
+        if not public and desktop:
+            return redirect(url_for("index"))
         if g.signed_in:
             return redirect(url_for("index"))
         if not g.owner:

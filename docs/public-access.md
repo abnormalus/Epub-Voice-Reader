@@ -18,7 +18,25 @@ library, covers, audio, bookmarks, and progress until sign-in succeeds.
 | `443` | Public HTTPS reverse proxy | Internet-facing reader URL |
 | `80` | Reverse proxy, when needed | HTTP redirects and some certificate challenges |
 
-## Set up public HTTPS
+## Use the reader's built-in HTTPS
+
+In **Preferences → Access and sign-in**, choose **Public HTTPS with sign-in**,
+enter the HTTPS address, upload a PEM certificate chain and its matching
+unencrypted PEM private key, and create the owner username and password. Use a
+certificate your clients already trust. The reader verifies the hostname,
+validity period, and key match before it restarts. For example,
+`https://reader.example.com:8443` listens on port `8443` in the standalone app.
+In Docker, the reader listens on container port `8080`; map the HTTPS host
+port to that container port. Leave `READER_PUBLIC_URL` unset for this mode.
+For Docker, first configure a private `READER_SETUP_TOKEN` so only an
+authorized operator can change settings. Complete initial setup over loopback
+or a trusted LAN/VPN before making the port reachable from the internet.
+
+The reader can serve imported certificates, but renewal is up to the operator.
+Upload the replacement certificate and key when they are renewed, or use a
+reverse proxy that handles renewal automatically.
+
+## Use an HTTPS reverse proxy
 
 1. Choose a DNS name, such as `reader.example.com`, and configure your
    HTTPS reverse proxy to serve it. For example, if Caddy runs on the host

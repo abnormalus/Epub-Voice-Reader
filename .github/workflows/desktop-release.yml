@@ -1,0 +1,113 @@
+name: Build desktop installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without the v prefix, for example 0.1.0
+        required: true
+        default: 0.1.0
+        type: string
+      publish:
+        description: Publish the tested installers as a GitHub prerelease
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: windows-x64
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: macos-15-intel
+            platform: macos-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: python -m pip install -r requirements.txt pyinstaller==6.22.3 pillow==13.0.0
+      - name: Test authentication and setup
+        run: python -m unittest discover -s tests
+      - name: Package standalone application
+        run: python packaging/build_desktop.py
+      - name: Download and verify smoke-test models
+        shell: bash
+        run: sh scripts/download-models.sh
+      - name: Smoke-test the packaged Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:READER_DATA_DIR = Join-Path $env:RUNNER_TEMP 'reader-smoke'
+          $env:MODEL_DIR = Join-Path $PWD 'models'
+          $app = Start-Process 'dist/Epub Reader/Epub Reader.exe' -ArgumentList '--check' -Wait -PassThru
+          if ($app.ExitCode -ne 0) {
+            Get-Content (Join-Path $env:READER_DATA_DIR 'reader.log') -ErrorAction SilentlyContinue
+            exit $app.ExitCode
+          }
+      - name: Smoke-test the packaged Mac app
+        if: runner.os == 'macOS'
+        run: |
+          READER_DATA_DIR="$RUNNER_TEMP/reader-smoke" MODEL_DIR="$PWD/models" \
+            "dist/Epub Reader.app/Contents/MacOS/Epub Reader" --check
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:APP_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a version such as 0.1.0' }
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) { choco install innosetup --yes --no-progress }
+          & $compiler "/DAppVersion=$env:APP_VERSION" packaging/windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Mac disk image
+        if: runner.os == 'macOS'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p release "$RUNNER_TEMP/dmg"
+          ditto "dist/Epub Reader.app" "$RUNNER_TEMP/dmg/Epub Reader.app"
+          cp LICENSE "$RUNNER_TEMP/dmg/LICENSE.txt"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          hdiutil create -volname "Epub Reader" -srcfolder "$RUNNER_TEMP/dmg" \
+            -format UDZO "release/Epub-Reader-$PLATFORM.dmg"
+          hdiutil verify "release/Epub-Reader-$PLATFORM.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epub-reader-${{ matrix.platform }}
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: epub-reader-*
+          path: release
+          merge-multiple: true
+      - name: Publish tested installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          (cd release && sha256sum -- *.dmg *.exe > SHA256SUMS.txt)
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Epub Reader v$VERSION" --prerelease \
+            --notes "Standalone Windows and macOS installers. See the README for first-run, Calibre folder, certificates, and service setup. The installers are not externally code-signed or notarized." \
+            release/*

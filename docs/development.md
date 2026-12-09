@@ -4,6 +4,7 @@
 
 | Path | Responsibility |
 | --- | --- |
+| `reader_server.py`, `host_settings.py` | Standalone and Docker server, first-run model setup, and certificate-backed hosting settings |
 | `auth.py` | Public mode, owner login, CSRF, and optional Google OpenID Connect |
 | `player.py` | Flask routes, EPUB passage construction, Kokoro inference, and request validation |
 | `library.py` | Opens Calibre's SQLite database read-only, builds catalogue queries, and resolves files inside the library root |
@@ -45,7 +46,7 @@ a read-only smoke test.
 ```sh
 sh scripts/download-models.sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install flask==3.1.2 kokoro-onnx==0.6.1 soundfile==0.14.0 authlib==1.9.11 requests==2.34.2
+.venv/bin/python -m pip install -r requirements.txt
 CALIBRE_DIR=/path/to/library MODEL_DIR="$PWD/models" READER_DATA_DIR="$(mktemp -d)" \
   .venv/bin/python -c 'from player import app; app.run(host="127.0.0.1", port=8080)'
 ```

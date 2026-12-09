@@ -12,3 +12,8 @@ output/
 
 reader-data/
 *.sqlite3
+
+build/
+dist/
+release/
+*.spec

@@ -5,6 +5,7 @@
   {% if not setup %}<a class="back-link" href="{{ url_for('index') }}">← Library</a>{% endif %}
   <h1 id="access-heading">{{ 'Set up public access' if setup else 'Access' }}</h1>
   {% if error %}<p class="access-error" role="alert">{{ error }}</p>{% endif %}
+  {% if notice %}<p role="status">{{ notice }}</p>{% endif %}
 
   {% if setup %}
     <p>Create the owner account to start using the reader over HTTPS.</p>
@@ -31,9 +32,50 @@
         <dd>Use a public HTTPS address with password or Google sign-in.</dd>
       </div>
     </dl>
-    {% if not public %}
-    <p>To enable public mode, configure an HTTPS reverse proxy and set <code>READER_PUBLIC_URL</code> on the container.</p>
-    <a href="https://github.com/abnormalus/Epub-Voice-Reader/blob/main/docs/public-access.md">Public hosting setup guide</a>
+    {% if managed %}
+    <h2>Library and network</h2>
+    {% if model_status %}<p role="status">{{ model_status }}</p>{% endif %}
+    <form method="post" action="{{ url_for('auth.configuration') }}" class="access-form" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ reader_csrf() }}">
+      {% if require_setup_token %}
+      <label>Setup token <input type="password" name="setup_token" autocomplete="off" required></label>
+      {% endif %}
+      <label>Calibre library folder <input name="library" value="{{ library }}" aria-describedby="library-help" required></label>
+      <small id="library-help">Use the full folder path on this computer that contains metadata.db.</small>
+      {% if proxy_url %}
+      <p>Your reverse proxy manages HTTPS at <strong>{{ proxy_url }}</strong>.</p>
+      {% else %}
+      <label>Access mode
+        <select name="mode" id="host-mode">
+          {% if desktop or not public %}<option value="private"{% if not stored.origin %} selected{% endif %}>Private network</option>{% endif %}
+          <option value="public"{% if stored.origin %} selected{% endif %}>Public HTTPS with sign-in</option>
+        </select>
+      </label>
+      <div id="https-fields" class="access-form" {% if not stored.origin %}hidden{% endif %}>
+        <label>HTTPS address <input type="url" name="origin" value="{{ stored.origin }}" placeholder="https://reader.example.com:8443"></label>
+        <label>Certificate chain (PEM) <input type="file" name="certificate" accept=".pem,.crt"></label>
+        <label>Matching private key (PEM) <input type="file" name="private_key" accept=".pem,.key"></label>
+        {% if stored.certificate %}<small>Leave both file fields empty to keep the current certificate.</small>{% endif %}
+        {% if not owner_exists %}
+        <label>Owner username <input name="username" autocomplete="username" maxlength="64"></label>
+        <label>Owner password <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256"></label>
+        <label>Confirm password <input name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="256"></label>
+        {% endif %}
+        <small>Saving public HTTPS settings restarts the reader. Configure network access separately.</small>
+      </div>
+      {% endif %}
+      <button class="primary-button" type="submit">Save settings</button>
+    </form>
+    <script type="module" src="{{ url_for('static', filename='access.js') }}"></script>
+    {% else %}
+    <p>Library and network settings are managed by the server configuration.</p>
+    {% endif %}
+    <p><a href="https://github.com/abnormalus/Epub-Voice-Reader/blob/main/docs/public-access.md">Public hosting setup guide</a></p>
+    {% if desktop %}
+    <form method="post" action="{{ url_for('auth.stop') }}">
+      <input type="hidden" name="csrf_token" value="{{ reader_csrf() }}">
+      <button type="submit">Stop reader</button>
+    </form>
     {% endif %}
     {% if owner %}
     <h2>Username and password</h2>

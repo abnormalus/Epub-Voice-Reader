@@ -14,9 +14,10 @@ from urllib.parse import unquote
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
+import numpy as np
 import onnxruntime
 import soundfile
-from flask import Flask, abort, jsonify, render_template, request, send_file
+from flask import Flask, abort, jsonify, redirect, render_template, request, send_file, url_for
 from kokoro_onnx import Kokoro
 
 from auth import install_auth
@@ -25,7 +26,8 @@ from library import book_file, book_record, catalogue, listing
 import reader_state
 
 app = Flask(__name__)
-library_root = Path(os.environ.get("CALIBRE_DIR", "/library")).resolve()
+app.config["DESKTOP_READER"] = os.environ.get("READER_DESKTOP") == "1"
+app.config["CALIBRE_ROOT"] = os.environ.get("CALIBRE_DIR", "" if app.config["DESKTOP_READER"] else "/library")
 state_path = Path(os.environ.get("READER_DATA_DIR", "/data")) / "reader.sqlite3"
 reader_state.initialize(state_path)
 install_auth(app, state_path.with_name("auth.sqlite3"))
@@ -74,17 +76,38 @@ voice_groups = {
     "p": "Brazilian Portuguese", "z": "Mandarin Chinese",
 }
 models = Path(os.environ.get("MODEL_DIR", "/models"))
-options = onnxruntime.SessionOptions()
-options.intra_op_num_threads = 1
-options.inter_op_num_threads = 1
-options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-session = onnxruntime.InferenceSession(
-    str(models / "kokoro-v1.0.onnx"), sess_options=options,
-    providers=["CPUExecutionProvider"],
-)
-engine = Kokoro.from_session(session, str(models / "voices-v1.0.bin"))
-voices = engine.get_voices()
 lock = Lock()
+
+
+def library_root():
+    return Path(app.config["CALIBRE_ROOT"]).resolve()
+
+
+def available_voices():
+    pack = models / "voices-v1.0.bin"
+    try:
+        return list_voices(pack, pack.stat().st_mtime_ns)
+    except (OSError, BadZipFile, ValueError):
+        return [DEFAULT_VOICE]
+
+
+@lru_cache(maxsize=2)
+def list_voices(pack, _revision):
+    with np.load(pack) as data:
+        return sorted(data.files)
+
+
+@lru_cache(maxsize=1)
+def speech_engine():
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 1
+    options.inter_op_num_threads = 1
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    session = onnxruntime.InferenceSession(
+        str(models / "kokoro-v1.0.onnx"), sess_options=options,
+        providers=["CPUExecutionProvider"],
+    )
+    return Kokoro.from_session(session, str(models / "voices-v1.0.bin"))
 
 
 def voice_option(voice):
@@ -98,7 +121,7 @@ def voice_option(voice):
 @lru_cache(maxsize=32)
 def render(text, voice):
     """Synthesize one WAV. Call under the inference lock to prevent parallel CPU spikes."""
-    samples, rate = engine.create(text, voice=voice, lang="en-gb" if voice.startswith("b") else "en-us")
+    samples, rate = speech_engine().create(text, voice=voice, lang="en-gb" if voice.startswith("b") else "en-us")
     duration = len(samples) / rate
     audio = io.BytesIO()
     soundfile.write(audio, samples, rate, format="WAV")
@@ -106,7 +129,7 @@ def render(text, voice):
 
 
 def find_book(book_id):
-    with catalogue(library_root) as db:
+    with catalogue(library_root()) as db:
         record = book_record(db, book_id)
     if record is None:
         abort(404, "Book or EPUB format not found.")
@@ -116,7 +139,7 @@ def find_book(book_id):
 def open_book(book_id):
     """Resolve a Calibre record and cache its parsed EPUB until the file changes."""
     record = find_book(book_id)
-    path = book_file(library_root, record, record["name"] + ".epub")
+    path = book_file(library_root(), record, record["name"] + ".epub")
     if path is None:
         abort(404, "The EPUB file is missing from the mounted library.")
     try:
@@ -128,6 +151,7 @@ def open_book(book_id):
 
 @app.errorhandler(404)
 @app.errorhandler(422)
+@app.errorhandler(503)
 def reader_error(error):
     if request.path.startswith("/api/"):
         return jsonify(error=error.description), error.code
@@ -151,7 +175,7 @@ def recent_books(db):
         record = book_record(db, book_id)
         if record is None or item.get("bookKey") != record["uuid"]:
             continue
-        if book_file(library_root, record, record["name"] + ".epub") is None:
+        if book_file(library_root(), record, record["name"] + ".epub") is None:
             continue
         seen.add(book_id)
         recent.append({"id": book_id, "title": record["title"], "has_cover": record["has_cover"]})
@@ -160,12 +184,14 @@ def recent_books(db):
 
 @app.get("/")
 def index():
+    if app.config.get("DESKTOP_READER") and not app.config["CALIBRE_ROOT"]:
+        return redirect(url_for("auth.settings"))
     query = request.args.get("q", "").strip()[:200]
     author = request.args.get("author", "").strip()
     genre = request.args.get("genre", "").strip()
     page = max(1, request.args.get("page", 1, type=int))
     try:
-        with catalogue(library_root) as db:
+        with catalogue(library_root()) as db:
             books, authors, genres, total, page = listing(db, query, author, genre, page)
             recent = recent_books(db)
     except (OSError, sqlite3.Error):
@@ -173,14 +199,14 @@ def index():
     return render_template(
         "library.html", books=books, authors=authors, genres=genres, total=total,
         page=page, pages=max(1, (total + 29) // 30), query=query, author=author, genre=genre,
-        voice_options=[voice_option(voice) for voice in voices], default_voice=DEFAULT_VOICE, recent=recent,
+        voice_options=[voice_option(voice) for voice in available_voices()], default_voice=DEFAULT_VOICE, recent=recent,
     )
 
 
 @app.get("/cover/<int:book_id>")
 def cover(book_id):
     record = find_book(book_id)
-    path = book_file(library_root, record, "cover.jpg")
+    path = book_file(library_root(), record, "cover.jpg")
     if path is None:
         abort(404)
     return send_file(path, max_age=3600)
@@ -189,7 +215,7 @@ def cover(book_id):
 @app.get("/read/<int:book_id>")
 def reader(book_id):
     record, _, _ = open_book(book_id)
-    cover = record["has_cover"] and book_file(library_root, record, "cover.jpg")
+    cover = record["has_cover"] and book_file(library_root(), record, "cover.jpg")
     return render_template("player.html", book_id=book_id, title=record["title"], has_cover=bool(cover))
 
 
@@ -200,7 +226,7 @@ def metadata(book_id):
     return jsonify(
         title=record["title"], key=record["uuid"], clips=len(passages), chapters=chapters,
         defaultVoice=DEFAULT_VOICE, progress=progress, bookmarks=bookmarks,
-        voices=[voice_option(voice) for voice in voices],
+        voices=[voice_option(voice) for voice in available_voices()],
     )
 
 
@@ -252,8 +278,10 @@ def search_book(book_id):
 @app.get("/api/books/<int:book_id>/audio/<voice>/<int:index>")
 def clip(book_id, voice, index):
     _, passages, _ = open_book(book_id)
-    if voice not in voices or index >= len(passages):
+    if voice not in available_voices() or index >= len(passages):
         abort(404)
+    if not all((models / filename).is_file() for filename in ("kokoro-v1.0.onnx", "voices-v1.0.bin")):
+        abort(503, "Narration files are not ready. Check Preferences → Access and sign-in.")
     with lock:
         data, duration = render(passages[index], voice)
     response = send_file(io.BytesIO(data), mimetype="audio/wav", max_age=0)
@@ -269,7 +297,7 @@ def position(body, count):
     if (
         type(clip) is not int or not 0 <= clip < count
         or type(second) not in (int, float) or not 0 <= second <= 600
-        or not math.isfinite(second) or voice not in voices
+        or not math.isfinite(second) or voice not in available_voices()
     ):
         abort(422, "Invalid reading position.")
     return clip, second, voice

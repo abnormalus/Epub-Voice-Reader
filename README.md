@@ -4,7 +4,15 @@ Browse your Calibre library and listen to EPUBs with local Kokoro narration.
 The browser player supports chapter navigation, search within a book,
 bookmarks, and automatic resume.
 
-## Prerequisites
+## Windows and Mac
+
+The [standalone installers](https://github.com/abnormalus/Epub-Voice-Reader/releases)
+run without Docker or Unraid. The Windows setup prompts for the Calibre folder
+and offers startup at sign-in. The Mac DMG asks for the library on first launch.
+See [Standalone installation and services](docs/desktop.md) for setup and
+background operation on either platform.
+
+## Docker prerequisites
 
 - **Docker Engine and Docker Compose v2** on the machine that will host the
   reader. The plain Docker commands below also work on an Unraid host without
@@ -90,6 +98,12 @@ as its `/data` mount to keep your bookmarks and progress.
 
 The template becomes searchable in the Apps tab after Community Applications
 accepts the listing.
+
+If an existing reader appears as **3rd party** in Unraid, it was started
+outside Unraid's Docker Manager. Stop it, install **Epub Voice Reader** from
+**Apps**, and reuse the existing library, model, and reader-data host paths
+and Web UI port. Keep the old container stopped until you verify the new
+instance. Future edits are available from the container menu on the Docker tab.
 
 ## Use the reader
 
