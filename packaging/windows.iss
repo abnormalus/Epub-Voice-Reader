@@ -73,7 +73,7 @@ begin
     if LibraryPath <> '' then
     begin
       if not Exec(ExpandConstant('{app}\Epub Reader.exe'),
-        '--configure-library "' + ExcludeTrailingBackslash(LibraryPath) + '"', '',
+        '--configure-library "' + AddBackslash(LibraryPath) + '.' + '"', '',
         SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
         MsgBox('The library could not be saved. Choose it in Preferences after opening Epub Reader.', mbInformation, MB_OK);
     end;
