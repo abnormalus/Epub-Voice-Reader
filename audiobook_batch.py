@@ -8,8 +8,13 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -17,6 +22,7 @@ from kokoro_test import epub_target, prepare_book
 
 MODEL = "mlx-community/Kokoro-82M-bf16"
 DEFAULT_VOICE = "am_michael"
+PERFORMANCE_MODES = ("default", "accelerated", "maximum")
 DC = "{http://purl.org/dc/elements/1.1/}"
 OPF = "{http://www.idpf.org/2007/opf}"
 
@@ -120,6 +126,21 @@ def write_chapters(path, starts, frames, rate):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def map_ahead(executor, function, items, window):
+    """Run a bounded number of tasks and yield results in source order."""
+    items = iter(items)
+    pending = deque(executor.submit(function, item) for item in islice(items, window))
+    try:
+        while pending:
+            result = pending.popleft().result()
+            for item in islice(items, 1):
+                pending.append(executor.submit(function, item))
+            yield result
+    finally:
+        for future in pending:
+            future.cancel()
+
+
 class KokoroGPU:
     def __init__(self):
         import mlx.core as mx
@@ -130,16 +151,56 @@ class KokoroGPU:
         mx.set_default_device(mx.gpu)
         self.model = load_model(MODEL)
         self.rate = self.model.sample_rate
+        self.mx = mx
         print("Kokoro using Apple Metal GPU", flush=True)
 
-    def chunks(self, text, voice):
+    def chunks(self, passages, voice, performance):
         import numpy as np
 
-        for result in self.model.generate(text, voice=voice, lang_code=voice[0]):
-            yield np.asarray(result.audio, dtype="<f4")
+        if performance == "default":
+            for text in passages:
+                yield [
+                    np.asarray(result.audio, dtype="<f4")
+                    for result in self.model.generate(text, voice=voice, lang_code=voice[0])
+                ]
+            return
+
+        from mlx_audio.tts.models.kokoro import KokoroPipeline
+
+        # The CPU pipeline uses eSpeak and stays on one worker. Metal workers
+        # share a single evaluated model and voice pack.
+        pipeline = KokoroPipeline(voice[0], False, MODEL, model_path=self.model.config.model_path)
+        pack = pipeline.load_voice(voice)
+        mx = self.mx
+        mx.eval(self.model.parameters(), pack)
+
+        def prepare(text):
+            return [result.phonemes for result in pipeline(text, voice=voice)]
+
+        def synthesize(phonemes):
+            return [
+                np.asarray(KokoroPipeline.infer(self.model, chunk, pack).audio[0], dtype="<f4")
+                for chunk in phonemes
+            ]
+
+        with ThreadPoolExecutor(max_workers=1) as cpu:
+            with closing(map_ahead(cpu, prepare, passages, 4)) as prepared:
+                if performance == "accelerated":
+                    yield from map(synthesize, prepared)
+                else:
+                    stream = mx.new_thread_local_stream(mx.gpu)
+
+                    def on_metal(phonemes):
+                        with mx.stream(stream):
+                            return synthesize(phonemes)
+
+                    with ThreadPoolExecutor(max_workers=2) as gpu:
+                        yield from map_ahead(gpu, on_metal, prepared, 2)
 
 
-def export_book(source, target, voice, engine, ffmpeg, on_progress=None):
+def export_book(source, target, voice, engine, ffmpeg, on_progress=None,
+                performance="default"):
+    started = perf_counter()
     passages, chapters = prepare_book(source)
     narrator = voice.split("_", 1)[1].replace("_", " ").title() + " (Kokoro)"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -153,15 +214,17 @@ def export_book(source, target, voice, engine, ffmpeg, on_progress=None):
                             "-i", "pipe:0", "-c:a", "aac", "-b:a", "64k", str(audio)]
         chapter_names = {chapter["clip"]: chapter["title"] for chapter in chapters}
         starts, frames = [], 0
-        with subprocess.Popen(encode, stdin=subprocess.PIPE) as encoder:
+        with subprocess.Popen(encode, stdin=subprocess.PIPE) as encoder, closing(
+            engine.chunks(passages, voice, performance)
+        ) as audio_passages:
             try:
-                for index, passage in enumerate(passages):
+                for index, chunks in enumerate(audio_passages):
                     if index in chapter_names:
                         label = chapter_names[index]
                         print(f"  {label}", flush=True)
                         starts.append((frames, label))
                     previous_frames = frames
-                    for pcm in engine.chunks(passage, voice):
+                    for pcm in chunks:
                         encoder.stdin.write(pcm.tobytes())
                         frames += pcm.size
                     if frames == previous_frames:
@@ -196,6 +259,9 @@ def export_book(source, target, voice, engine, ffmpeg, on_progress=None):
         # ABS recognizes metadata.opf. Keep the exact original outside its OPF scanner.
         (work / "source.opf").rename(work / "source-opf.xml")
         work.rename(target)
+    seconds = frames / engine.rate
+    elapsed = perf_counter() - started
+    print(f"  {seconds / 60:.1f} min of audio in {elapsed:.1f}s ({seconds / elapsed:.1f}×)", flush=True)
 
 
 def find_jobs(sources, output):
@@ -221,6 +287,8 @@ def main():
     parser.add_argument("output", type=Path, help="Audiobook output folder")
     parser.add_argument("--settings", type=Path, help="Voice JSON exported from Reader Preferences")
     parser.add_argument("--voice", help="Override the voice, for example bm_george")
+    parser.add_argument("--performance", choices=PERFORMANCE_MODES, default="default",
+                        help="Default, overlap text preparation, or also run two Metal workers")
     parser.add_argument("--progress", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
@@ -260,7 +328,7 @@ def main():
             print(f"Output folder already exists: {target}", file=sys.stderr)
             failed += 1
             continue
-        print(f"{path.name} ({voice})", flush=True)
+        print(f"{path.name} ({voice}, {args.performance})", flush=True)
         if engine is None:
             try:
                 engine = KokoroGPU()
@@ -269,7 +337,7 @@ def main():
         try:
             export_book(path, target, voice, engine, ffmpeg, on_progress=(
                 lambda done, total: report("passage", completed=done, total=total)
-            ) if args.progress else None)
+            ) if args.progress else None, performance=args.performance)
         except Exception as error:
             print(f"{path.name}: {error}", file=sys.stderr, flush=True)
             failed += 1

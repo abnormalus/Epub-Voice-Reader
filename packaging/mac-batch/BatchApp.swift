@@ -12,6 +12,30 @@ private struct ExportEvent: Decodable {
     let failed: Int?
 }
 
+private enum Performance: String, CaseIterable, Identifiable {
+    case standard = "default"
+    case accelerated
+    case maximum
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .standard: return "Default"
+        case .accelerated: return "Accelerated"
+        case .maximum: return "Maximum"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .standard: return "Prepares and narrates one passage at a time."
+        case .accelerated: return "Prepares upcoming text while the GPU narrates."
+        case .maximum: return "Prepares text ahead and allows two GPU tasks in flight. Uses more memory."
+        }
+    }
+}
+
 private let voices = """
 af_alloy af_aoede af_bella af_heart af_jessica af_kore af_nicole af_nova af_river af_sarah af_sky
 am_adam am_echo am_eric am_fenrir am_liam am_michael am_onyx am_puck am_santa
@@ -69,7 +93,7 @@ private final class ExportQueue: ObservableObject {
         selection.removeAll()
     }
 
-    func start(output: String, voice: String) {
+    func start(output: String, voice: String, performance: Performance) {
         guard !running, !folders.isEmpty else { return }
         guard let python = Bundle.main.object(forInfoDictionaryKey: "BatchPythonPath") as? String,
               FileManager.default.isExecutableFile(atPath: python),
@@ -82,7 +106,8 @@ private final class ExportQueue: ObservableObject {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: python)
-        process.arguments = [script.path, "--progress", "--voice", voice, "--"] + folders.map(\.path) + [output]
+        process.arguments = [script.path, "--progress", "--voice", voice,
+                             "--performance", performance.rawValue, "--"] + folders.map(\.path) + [output]
         process.standardOutput = pipe
         process.standardError = pipe
         var environment = ProcessInfo.processInfo.environment
@@ -102,6 +127,7 @@ private final class ExportQueue: ObservableObject {
         log = []
         appendLog("Output: \(output)")
         appendLog("Voice: \(voiceLabel(voice))")
+        appendLog("Performance: \(performance.title)")
         do {
             try process.run()
         } catch {
@@ -198,6 +224,7 @@ private struct BatchWindow: View {
     @StateObject private var queue = ExportQueue()
     @AppStorage("batchOutput") private var output = defaultOutput
     @AppStorage("batchVoice") private var voice = "am_michael"
+    @AppStorage("batchPerformance") private var performance = Performance.standard
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -221,13 +248,13 @@ private struct BatchWindow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Output: \(output)").lineLimit(1).truncationMode(.middle).help(output)
-                    Text(voiceLabel(voice)).foregroundStyle(.secondary)
+                    Text("\(voiceLabel(voice)) · \(performance.title)").foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Preferences…") {
                     PreferencesWindow.shared.show()
                 }
-                Button("Go") { queue.start(output: output, voice: voice) }
+                Button("Go") { queue.start(output: output, voice: voice, performance: performance) }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .disabled(queue.running || queue.folders.isEmpty)
@@ -281,6 +308,7 @@ private struct BatchWindow: View {
 private struct PreferencesView: View {
     @AppStorage("batchOutput") private var output = defaultOutput
     @AppStorage("batchVoice") private var voice = "am_michael"
+    @AppStorage("batchPerformance") private var performance = Performance.standard
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -297,6 +325,10 @@ private struct PreferencesView: View {
             Picker("Voice", selection: $voice) {
                 ForEach(voices, id: \.self) { id in Text(voiceLabel(id)).tag(id) }
             }
+            Picker("Performance", selection: $performance) {
+                ForEach(Performance.allCases) { mode in Text(mode.title).tag(mode) }
+            }
+            Text(performance.detail).foregroundStyle(.secondary)
             Text("Changes apply to the next batch.").foregroundStyle(.secondary)
         }
         .padding(20)

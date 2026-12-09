@@ -21,9 +21,15 @@ The build sets up its Python environment in `~/Library/Application Support/EPUB 
 
 Click **Add Folders** and hold Command to select several folders in the picker.
 You can also open the picker again to add folders from other locations.
-Open **Preferences** to choose the output folder and voice. The app remembers
-those choices between launches. **Go** starts the queue and shows separate batch
+Open **Preferences** to choose the output folder, voice, and performance mode.
+The app remembers those choices between launches. **Go** starts the queue and shows separate batch
 and current book progress. **Save Log** exports the log shown in the window.
+
+**Default** renders one passage at a time. **Accelerated** prepares upcoming text
+on the CPU while the GPU narrates. **Maximum** also allows two Metal tasks in
+flight with one shared model. It uses more memory and may run at a different
+speed depending on the Mac and the book. All modes write chapters in EPUB order.
+The log reports elapsed conversion time for each completed book.
 
 ## Terminal setup
 
@@ -48,6 +54,8 @@ for Mac batch conversion**. Pass the downloaded settings file to the command:
 
 You can use a single EPUB path to try one book first. Without a settings file
 the default is Michael. Use `--voice bm_george` to override the JSON for a run.
+Use `--performance accelerated` or `--performance maximum` to select a faster
+processing mode from Terminal.
 Kokoro's Japanese and Mandarin voices require the additional `misaki[ja]`
 and `misaki[zh]` dependencies, respectively.
 
