@@ -43,6 +43,15 @@ if (dialog) {
   })
 
   document.querySelector('#preferences-cancel').addEventListener('click', () => dialog.close())
+  document.querySelector('#export-batch-voice').addEventListener('click', () => {
+    const settings = new Blob([JSON.stringify({voice: voice.value})], {type: 'application/json'})
+    const url = URL.createObjectURL(settings)
+    const download = document.createElement('a')
+    download.href = url
+    download.download = 'epub-reader-batch.json'
+    download.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  })
   form.addEventListener('submit', event => {
     event.preventDefault()
     try {

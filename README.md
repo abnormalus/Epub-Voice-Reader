@@ -12,6 +12,13 @@ and offers startup at sign-in. The Mac DMG asks for the library on first launch.
 See [Standalone installation and services](docs/desktop.md) for setup and
 background operation on either platform.
 
+## Mac batch export for Audiobookshelf
+
+Use an Apple Silicon Mac to turn one EPUB or an entire Calibre folder into
+chaptered M4B audiobooks with Kokoro. The [Mac batch export guide](docs/mac-batch.md)
+shows how to reuse your Reader voice and scan the files into Audiobookshelf for
+Plappa playback.
+
 ## Docker prerequisites
 
 - **Docker Engine and Docker Compose v2** on the machine that will host the

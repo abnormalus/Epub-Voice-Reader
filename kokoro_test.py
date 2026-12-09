@@ -74,6 +74,42 @@ def read_epub(epub):
     return sections, chapters
 
 
+def prepare_book(book):
+    """Build reusable passages and chapter positions for one revision of an EPUB."""
+    sections, toc = read_epub(book)
+    if not sections:
+        raise ValueError("No readable prose found in this EPUB.")
+
+    passages, chapters = [], []
+    for path, paragraphs, anchors in sections:
+        chapter_starts = {}
+        for href, fragment, label in toc:
+            if href == path and label and (not fragment or fragment in anchors):
+                offset = anchors[fragment] if fragment else 0
+                if offset < len(paragraphs):
+                    chapter_starts.setdefault(offset, label)
+        if not toc:
+            chapter_starts[0] = f"Section {len(chapters) + 1}"
+        boundaries = sorted({0, len(paragraphs), *chapter_starts})
+        for begin, finish in zip(boundaries, boundaries[1:]):
+            if begin in chapter_starts:
+                chapters.append({"clip": len(passages), "title": chapter_starts[begin]})
+            words = " ".join(paragraphs[begin:finish]).split()
+            offset = 0
+            while offset < len(words):
+                end = min(offset + 55, len(words))
+                for candidate in range(end, offset + 30, -1):
+                    if words[candidate - 1].rstrip('”’"').endswith((".", "!", "?")):
+                        end = candidate
+                        break
+                passages.append(" ".join(words[offset:end]))
+                offset = end
+    if not chapters or chapters[0]["clip"] > 0:
+        chapters.insert(0, {"clip": 0, "title": "Start of book"})
+    return passages, chapters
+
+
+
 def read_prose(epub):
     sections, _ = read_epub(epub)
     return [(path, paragraphs) for path, paragraphs, _ in sections]

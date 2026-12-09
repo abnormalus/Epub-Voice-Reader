@@ -1,0 +1,257 @@
+"""Convert a folder of EPUBs to chaptered M4B audiobooks on Apple Silicon."""
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+
+from kokoro_test import epub_target, prepare_book
+
+MODEL = "mlx-community/Kokoro-82M-bf16"
+DEFAULT_VOICE = "am_michael"
+DC = "{http://purl.org/dc/elements/1.1/}"
+OPF = "{http://www.idpf.org/2007/opf}"
+
+
+def read_metadata(source, work, narrator):
+    """Preserve the source OPF and add the actual narrator for Audiobookshelf."""
+    with ZipFile(source) as book:
+        container = ET.fromstring(book.read("META-INF/container.xml"))
+        path = container.find(".//{*}rootfile").attrib["full-path"]
+        package = ET.fromstring(book.read(path))
+        metadata = package.find("./{*}metadata")
+        if metadata is None:
+            metadata = ET.Element(OPF + "metadata")
+
+        def values(name):
+            return ["".join(node.itertext()).strip() for node in metadata.findall(DC + name)]
+
+        title = next(filter(None, values("title")), source.stem)
+        if not any(values("title")):
+            ET.SubElement(metadata, DC + "title").text = title
+        # Keep the original OPF intact in the archive sidecar. The import
+        # sidecar contains the narrator of this rendition.
+        (work / "source.opf").write_bytes(book.read(path))
+        roles = {
+            node.get("refines"): (node.text or "").strip()
+            for node in metadata.findall("./{*}meta") if node.get("property") == "role"
+        }
+        creators = metadata.findall(DC + "creator")
+        authors = []
+        for node in creators:
+            role = node.get(OPF + "role") or roles.get("#" + node.get("id", ""))
+            if role == "nrt":
+                metadata.remove(node)
+                continue
+            node.set(OPF + "role", role or "aut")
+            if role in {None, "aut"}:
+                authors.append("".join(node.itertext()).strip())
+        ET.SubElement(metadata, DC + "creator", {OPF + "role": "nrt"}).text = narrator
+        # Map EPUB 3 series refinements to the Calibre fields ABS reads.
+        extensions = {node.get("name") for node in metadata.findall("./{*}meta")}
+        refined = {
+            (node.get("refines"), node.get("property")): node.text
+            for node in metadata.findall("./{*}meta")
+        }
+        for node in metadata.findall("./{*}meta"):
+            ref = "#" + node.get("id", "")
+            if node.get("property") == "belongs-to-collection" and refined.get((ref, "collection-type")) == "series":
+                for name, value in (
+                    ("calibre:series", node.text),
+                    ("calibre:series_index", refined.get((ref, "group-position"))),
+                ):
+                    if value and name not in extensions:
+                        ET.SubElement(metadata, OPF + "meta", {"name": name, "content": value})
+                break
+
+        ET.register_namespace("dc", DC[1:-1])
+        import_package = ET.Element("package", {"xmlns": OPF[1:-1], "xmlns:opf": OPF[1:-1]})
+        import_package.append(metadata)
+        for node in metadata.iter():
+            if node.tag.startswith(OPF):
+                node.tag = node.tag.removeprefix(OPF)
+            for key, value in list(node.attrib.items()):
+                if key.startswith(OPF):
+                    del node.attrib[key]
+                    node.set("opf:" + key.removeprefix(OPF), value)
+        ET.ElementTree(import_package).write(work / "metadata.opf", encoding="utf-8", xml_declaration=True)
+
+        cover_id = next((node.get("content") for node in metadata.findall("./{*}meta")
+                         if node.get("name") == "cover"), None)
+        cover = None
+        for item in package.findall("./{*}manifest/{*}item"):
+            if "cover-image" in item.get("properties", "").split() or (
+                cover_id and item.get("id") == cover_id
+            ):
+                suffix = {"image/jpeg": ".jpg", "image/png": ".png",
+                          "image/webp": ".webp", "image/gif": ".gif"}.get(item.get("media-type"))
+                if suffix:
+                    cover = work / ("source-cover" + suffix)
+                    image_path, _ = epub_target(path, item.attrib["href"])
+                    cover.write_bytes(book.read(image_path))
+                    break
+
+        tags = {"title": title, "album": title, "artist": "; ".join(authors),
+                "album_artist": "; ".join(authors), "composer": narrator, "track": "1"}
+        for field, tag in (("description", "description"), ("subject", "genre"),
+                           ("date", "date"), ("rights", "copyright")):
+            tags[tag] = "; ".join(filter(None, values(field)))
+        return tags, cover
+
+
+def ffmetadata_escape(value):
+    return re.sub(r"([\\=;#\n])", r"\\\1", value.replace("\r", ""))
+
+
+def write_chapters(path, starts, frames, rate):
+    lines = [";FFMETADATA1"]
+    ends = [start for start, _ in starts[1:]] + [frames]
+    for (start, title), end in zip(starts, ends):
+        lines.extend(("[CHAPTER]", f"TIMEBASE=1/{rate}", f"START={start}",
+                      f"END={end}", f"title={ffmetadata_escape(title)}"))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+class KokoroGPU:
+    def __init__(self):
+        import mlx.core as mx
+        from mlx_audio.tts.utils import load_model
+
+        if not mx.metal.is_available():
+            raise RuntimeError("MLX needs an available Apple Silicon Metal GPU.")
+        mx.set_default_device(mx.gpu)
+        self.model = load_model(MODEL)
+        self.rate = self.model.sample_rate
+        print("Kokoro using Apple Metal GPU", flush=True)
+
+    def chunks(self, text, voice):
+        import numpy as np
+
+        for result in self.model.generate(text, voice=voice, lang_code=voice[0]):
+            yield np.asarray(result.audio, dtype="<f4")
+
+
+def export_book(source, target, voice, engine, ffmpeg):
+    passages, chapters = prepare_book(source)
+    narrator = voice.split("_", 1)[1].replace("_", " ").title() + " (Kokoro)"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Keep incomplete audio outside the library. Only publish after encoding.
+    with TemporaryDirectory(prefix=".epub-batch-", dir=target.parent) as folder:
+        work = Path(folder)
+        tags, cover = read_metadata(source, work, narrator)
+        audio = work / "audio.m4a"
+        command = [ffmpeg, "-nostdin", "-loglevel", "error"]
+        encode = command + ["-f", "f32le", "-ar", str(engine.rate), "-ac", "1",
+                            "-i", "pipe:0", "-c:a", "aac", "-b:a", "64k", str(audio)]
+        chapter_names = {chapter["clip"]: chapter["title"] for chapter in chapters}
+        starts, frames = [], 0
+        with subprocess.Popen(encode, stdin=subprocess.PIPE) as encoder:
+            try:
+                for index, passage in enumerate(passages):
+                    if index in chapter_names:
+                        label = chapter_names[index]
+                        print(f"  {label}", flush=True)
+                        starts.append((frames, label))
+                    previous_frames = frames
+                    for pcm in engine.chunks(passage, voice):
+                        encoder.stdin.write(pcm.tobytes())
+                        frames += pcm.size
+                    if frames == previous_frames:
+                        raise RuntimeError(f"Kokoro returned no audio for passage {index + 1}.")
+            finally:
+                encoder.stdin.close()
+            if encoder.wait():
+                raise RuntimeError("FFmpeg could not encode the audio.")
+        write_chapters(work / "chapters.txt", starts, frames, engine.rate)
+        mux = command + ["-i", str(audio), "-f", "ffmetadata", "-i", str(work / "chapters.txt")]
+        cover_args = []
+        if cover:
+            subprocess.run(command + ["-i", str(cover), "-frames:v", "1", "-update", "1",
+                                      str(work / "cover.jpg")], check=True)
+            mux += ["-i", str(work / "cover.jpg")]
+            cover_args = ["-map", "2:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic"]
+        mux += ["-map", "0:a:0", "-c:a", "copy", *cover_args,
+                "-map_metadata:g", "-1", "-map_chapters", "1", "-metadata", "media_type=2"]
+        for key, value in tags.items():
+            if value:
+                mux.extend(("-metadata", f"{key}={value}"))
+        mux += ["-movflags", "+faststart", "-brand", "M4B ", "-f", "ipod"]
+        subprocess.run(mux + [str(work / "book.m4b")], check=True)
+        # A directory rename publishes audio and metadata together.
+        work.joinpath("book.m4b").rename(work / (target.name + ".m4b"))
+        audio.unlink()
+        (work / "chapters.txt").unlink()
+        if cover:
+            cover.unlink()
+        # ABS recognizes metadata.opf. Keep the exact original outside its OPF scanner.
+        (work / "source.opf").rename(work / "source-opf.xml")
+        work.rename(target)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="An EPUB or a folder to scan recursively")
+    parser.add_argument("output", type=Path, help="Audiobook output folder")
+    parser.add_argument("--settings", type=Path, help="Voice JSON exported from Reader Preferences")
+    parser.add_argument("--voice", help="Override the voice, for example bm_george")
+    args = parser.parse_args()
+
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        parser.error("Use this exporter with native Python on Apple Silicon macOS.")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        parser.error("Install FFmpeg with brew install ffmpeg.")
+    try:
+        saved = json.loads(args.settings.read_text(encoding="utf-8")) if args.settings else {}
+        voice = args.voice or saved.get("voice") or DEFAULT_VOICE
+        if not isinstance(voice, str) or not re.fullmatch(r"[abefhijpz][fm]_[a-z0-9_]+", voice):
+            raise ValueError("Invalid Kokoro voice ID.")
+    except (OSError, ValueError, AttributeError) as error:
+        parser.error(str(error))
+
+    source, output = args.source.resolve(), args.output.resolve()
+    directory = source.is_dir()
+    paths = (sorted(path for path in source.rglob("*") if path.is_file() and
+                    path.suffix.lower() == ".epub" and not path.name.startswith("._"))
+             if directory else [source] if source.is_file() and source.suffix.lower() == ".epub" else [])
+    if not paths:
+        parser.error("No EPUB files found.")
+
+    engine = None
+    failed = 0
+    for path in paths:
+        relative = path.relative_to(source) if directory else Path(path.name)
+        target = output / relative.parent / relative.stem
+        if target.exists():
+            if (target / (target.name + ".m4b")).is_file():
+                print(f"Skipping completed audiobook: {target}", flush=True)
+                continue
+            print(f"Output folder already exists: {target}", file=sys.stderr)
+            failed += 1
+            continue
+        print(f"{path.name} ({voice})", flush=True)
+        if engine is None:
+            try:
+                engine = KokoroGPU()
+            except (ImportError, RuntimeError, OSError) as error:
+                parser.exit(1, f"Could not start Kokoro on Metal: {error}\n")
+        try:
+            export_book(path, target, voice, engine, ffmpeg)
+        except Exception as error:
+            print(f"{path.name}: {error}", file=sys.stderr, flush=True)
+            failed += 1
+        else:
+            print(f"Saved {target}", flush=True)
+    return bool(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
