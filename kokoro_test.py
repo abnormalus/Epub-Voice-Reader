@@ -19,6 +19,7 @@ def epub_target(base, href):
 
 
 def read_epub(epub):
+    """Read prose in spine order and return navigation labels and paragraph anchors."""
     sections, chapters = [], []
     with ZipFile(epub) as book:
         container = ET.fromstring(book.read("META-INF/container.xml"))
@@ -79,6 +80,7 @@ def read_prose(epub):
 
 
 def read_passage(epub, chapter, paragraphs):
+    """Pick a prose sample for the standalone synthesis benchmark."""
     prose_documents = [
         (path, lines) for path, lines in read_prose(epub)
         if sum(len(line.split()) for line in lines) >= 100

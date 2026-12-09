@@ -6,6 +6,7 @@ from contextlib import contextmanager
 
 @contextmanager
 def connect(path):
+    """Run a transaction against the reader's database and close it on exit."""
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
@@ -17,6 +18,7 @@ def connect(path):
 
 
 def initialize(path):
+    """Create state tables on the first run without replacing user data."""
     with connect(path) as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS progress (
@@ -50,6 +52,7 @@ def read(path, book):
 
 
 def save_progress(path, book, clip, second, voice, updated):
+    """Reject delayed updates older than the position already saved for this book."""
     with connect(path) as db:
         db.execute("""
             INSERT INTO progress VALUES (?, ?, ?, ?, ?)

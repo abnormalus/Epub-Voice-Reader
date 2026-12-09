@@ -18,6 +18,7 @@ TAGS = """
 
 @contextmanager
 def catalogue(root):
+    """Open the host's Calibre database read-only for the duration of a request."""
     path = root / "metadata.db"
     uri = path.as_uri() + "?mode=ro"
     db = None
@@ -42,6 +43,7 @@ def catalogue(root):
 
 
 def genre_values(db):
+    """Find Calibre's optional Genre column and its book-specific value query."""
     column = db.execute("""
         SELECT id, normalized FROM custom_columns
         WHERE mark_for_delete = 0 AND datatype IN ('text', 'enumeration')
@@ -60,6 +62,7 @@ def genre_values(db):
 
 
 def listing(db, query, author, genre, page, size=30):
+    """Return an EPUB catalogue page and the available author and genre filters."""
     genres, genre_column = genre_values(db)
     conditions, parameters = [], []
     for word in query.casefold().split():
@@ -123,6 +126,7 @@ def book_record(db, book_id):
 
 
 def book_file(root, book, filename):
+    """Resolve the file only if it exists inside the mounted Calibre root."""
     path = (root / book["path"] / filename).resolve()
     if not path.is_relative_to(root) or not path.is_file():
         return None

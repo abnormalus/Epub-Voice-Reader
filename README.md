@@ -1,31 +1,60 @@
 # Epub Voice Reader
 
-A self-hosted web app for browsing a Calibre library and listening to EPUBs
-with Kokoro. Michael is the default voice. The Voice menu lists all voices
-in the installed pack. Open **Preferences** on the library home page to
-choose a default voice and an accent color. Preferences are saved per
-browser. Books with saved progress resume using their saved voice.
+Browse your Calibre library and listen to EPUBs with local Kokoro narration.
+The browser player supports chapter navigation, search within a book,
+bookmarks, and automatic resume.
 
-## Unraid setup
+## Prerequisites
 
-Use the Calibre folder that directly contains `metadata.db` and the author's
-book folders. The app reads this library through a read-only mount. Progress
-and bookmarks are saved in a separate SQLite database under `/data`. Everyone
-who uses this LAN instance shares that reading state.
+- **Docker Engine and Docker Compose v2** on the machine that will host the
+  reader. The plain Docker commands below also work on an Unraid host without
+  the Compose plugin. The Docker image supplies Python and the app dependencies.
+- **A Calibre library directory reachable from the Docker host.** Choose the
+  folder that directly contains `metadata.db` and Calibre's author folders.
+  If the library is on another server, mount that share on the Docker host
+  first and use the resulting local path. The app reads files and metadata,
+  so the Calibre desktop app and Content Server can be closed. A Calibre
+  Content Server URL alone cannot be used as the library mount.
+- **At least one DRM-free EPUB** managed by Calibre. The catalogue lists
+  titles with EPUB files.
+- **Internet access for setup** to download the image dependencies and Kokoro
+  assets. The model installer uses `curl` and `sha256sum` (or `shasum`).
+  The model and voice pack together use about 340 MiB of disk space.
+  Narration runs locally once setup is complete.
 
-Put the Kokoro assets in `models/`. On a fresh install, download them once
-from the upstream release:
+The app has no login. Everyone who can reach it can browse the mounted library
+and use the shared reading state. Run it on a trusted network.
+
+## Build and run with Compose
+
+Get the source from GitHub and open the checkout on the Docker host. From that
+directory, run:
 
 ```sh
-mkdir -p models reader-data
-curl -fL https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx -o models/kokoro-v1.0.onnx
-curl -fL https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin -o models/voices-v1.0.bin
+sh scripts/download-models.sh
+cp .env.example .env
 ```
 
-From the source folder, build the image and start the container. Change the
-host library path if your Calibre folder is elsewhere.
+Edit `.env` and set `CALIBRE_LIBRARY` to the host path containing
+`metadata.db`. On Unraid, a path might be `/mnt/user/Books`. Keep the model
+and voice pack in `models/`. The download script verifies SHA-256 checksums
+and reuses matching files on subsequent runs.
 
 ```sh
+docker compose up -d --build
+```
+
+Open `http://<docker-host>:8085`. To rebuild after a source update, run
+`docker compose up -d --build` again. To inspect startup, run
+`docker compose logs reader`.
+
+## Run with plain Docker
+
+From the source directory, change the example library path to the one on
+your host and run:
+
+```sh
+sh scripts/download-models.sh
 mkdir -p reader-data
 docker build -t kokoro-reader .
 docker run -d --name kokoro-reader --restart unless-stopped \
@@ -36,46 +65,58 @@ docker run -d --name kokoro-reader --restart unless-stopped \
   kokoro-reader
 ```
 
-Open `http://<Unraid-IP>:8085` on your LAN. This build exposes a shared
-library and reading state without login, so keep it on a trusted network.
+To replace an existing plain Docker instance, build the new image first,
+then run `docker rm -f kokoro-reader` before repeating the run command.
+Keep the same `reader-data/` directory to retain bookmarks and progress.
+Use `docker logs kokoro-reader` to inspect startup.
 
-Search covers Calibre titles, authors, tags, and a text or enumeration custom
-column named Genre or Genres, if present. The Author and Genre or tag filters
-can be combined with search. The library lists books with an EPUB format.
+## Use the reader
 
-In the reader, **Find ahead in book** searches chapter titles and the EPUB
-text from your listening position. Open a match to jump to that passage.
-Try a chapter title or words you expect near the start of the story to
-skip front matter.
+- Search by title, author, tag, or a Calibre text or enumeration column named
+  Genre or Genres. The author and genre filters can be combined with search.
+- Open a book and press **Play**. Reopened books load their saved positions.
+  Use the chapter menu, restart buttons, or 30-second jumps to navigate.
+  **Find ahead in book** searches upcoming chapter titles and book text.
+- Save a bookmark to return to the current passage later. The browser keeps
+  roughly two minutes of audio behind and five minutes ahead while the
+  page is open. It can continue playback through a brief connection loss.
+  Bookmarks require a connection to save or delete.
+- Open the gear in the library header to set the default narrator and accent.
+  Michael is the initial default. The accent follows the system light or
+  dark mode, and preferences are saved per browser. Resumed books use
+  their saved voice to preserve timing.
 
-The player follows the EPUB table of contents, autosaves progress, and loads
-the saved position when a book is reopened. If the browser blocks autoplay,
-press Play. Use Restart book, Restart chapter, or the 30-second jump buttons
-to navigate independently of clip boundaries. The player keeps recent audio
-for backward jumps during connection interruptions. You can also save, open,
-or delete named bookmarks. The browser keeps a rolling buffer around the playhead, targeting two minutes
-behind and five minutes ahead. It drops clips outside that window and
-refills when it can reach Unraid. A clip crossing an edge is kept whole.
-Resume position is stored on the server, with a browser copy for connection
-interruptions. Bookmarks require a connection to save or delete.
+## Storage and settings
 
-Kokoro runs with one ONNX CPU thread. Docker's `--cpus=0.75` caps the container
-at 75% of one logical CPU. If synthesis falls behind playback, increase that
-budget. This build uses English pronunciation, including for voice styles
-trained in other languages.
+| Container path | Host source | Purpose |
+| --- | --- | --- |
+| `/library` | `CALIBRE_LIBRARY` in Compose | Read-only Calibre metadata, covers, and EPUBs |
+| `/models` | `./models` | Read-only Kokoro model and voice pack |
+| `/data` | `./reader-data` | Writable SQLite database for bookmarks and progress |
 
-After a rebuild, remove the previous container with `docker rm -f kokoro-reader`
-before repeating the run command. Keep the `reader-data/` mount to retain
-progress and bookmarks. Use `docker logs kokoro-reader` to inspect startup.
+Compose defaults to host port `8085` and a CPU quota of `0.75` logical CPUs.
+You can change these with `READER_PORT` and `READER_CPUS` in `.env`.
+Increase the CPU quota if narration consistently generates slower than
+playback. Kokoro uses a single ONNX CPU thread and English pronunciation in
+this build.
 
-## Publishing on Docker Hub
+If the library is empty or unavailable, verify that the host path contains
+`metadata.db` and that Docker can read both it and the book folders. A library
+being moved or edited on a network share can temporarily be unavailable.
+If startup reports missing models, rerun the download script and check the
+`/models` mount.
 
-Create a public Docker Hub repository named `epub-voice-reader`. In GitHub
-Actions settings, set the repository variable `DOCKERHUB_USERNAME` and the
-repository secret `DOCKERHUB_TOKEN` with Docker Hub write access. Run the
-**Publish to Docker Hub** workflow from the Actions tab on `main`.
+## Development and publishing
 
-The workflow publishes a Linux x86-64 image. To install it, use
-`<dockerhub-username>/epub-voice-reader:latest` in place of `kokoro-reader`
-in the run command. The model, Calibre library, and reader data mounts are
-still required.
+See [Developer guide](docs/development.md) for code structure, playback state,
+and local checks.
+
+The **Publish to Docker Hub** GitHub Actions workflow builds a Linux x86-64
+image from the same Dockerfile used for local installs. It is triggered
+manually and defaults to build-only. To publish, set the repository variable `DOCKERHUB_USERNAME` and the repository
+secret `DOCKERHUB_TOKEN` with write access to a public Docker Hub repository
+named `epub-voice-reader`, then run the workflow on `main` with the publish option enabled.
+
+To install a published image with plain Docker, substitute
+`<dockerhub-username>/epub-voice-reader:latest` for `kokoro-reader` in
+the run command. Keep the model, library, and reader-state mounts.

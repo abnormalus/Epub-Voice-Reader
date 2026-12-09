@@ -30,6 +30,7 @@ DEFAULT_VOICE = "am_michael"
 
 @lru_cache(maxsize=8)
 def prepare_book(book, revision):
+    """Build reusable passages and chapter positions for one revision of an EPUB."""
     sections, toc = read_epub(book)
     if not sections:
         raise ValueError("No readable prose found in this EPUB.")
@@ -92,6 +93,7 @@ def voice_option(voice):
 
 @lru_cache(maxsize=32)
 def render(text, voice):
+    """Synthesize one WAV. Call under the inference lock to prevent parallel CPU spikes."""
     samples, rate = engine.create(text, voice=voice, lang="en-gb" if voice.startswith("b") else "en-us")
     duration = len(samples) / rate
     audio = io.BytesIO()
@@ -108,6 +110,7 @@ def find_book(book_id):
 
 
 def open_book(book_id):
+    """Resolve a Calibre record and cache its parsed EPUB until the file changes."""
     record = find_book(book_id)
     path = book_file(library_root, record, record["name"] + ".epub")
     if path is None:
@@ -173,6 +176,7 @@ def metadata(book_id):
 
 
 def find_ahead(passages, chapters, query, start, limit=12):
+    """Return the earliest chapter and text hits at or after the requested clip."""
     terms = re.findall(r"\w+", query)
     if not terms:
         return []
@@ -229,6 +233,7 @@ def clip(book_id, voice, index):
 
 
 def position(body, count):
+    """Validate a browser position against this book and the loaded voice pack."""
     if not isinstance(body, dict):
         abort(422, "A position is required.")
     clip, second, voice = body.get("clip"), body.get("second"), body.get("voice")

@@ -1,0 +1,24 @@
+services:
+  reader:
+    build: .
+    image: epub-voice-reader:local
+    restart: unless-stopped
+    cpus: "${READER_CPUS:-0.75}"
+    ports:
+      - "${READER_PORT:-8085}:8080"
+    volumes:
+      - type: bind
+        source: "${CALIBRE_LIBRARY:?Set CALIBRE_LIBRARY to the host folder containing metadata.db}"
+        target: /library
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./models
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./reader-data
+        target: /data

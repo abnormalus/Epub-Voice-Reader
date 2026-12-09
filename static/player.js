@@ -16,6 +16,7 @@ const status = document.querySelector('#status')
 const connection = document.querySelector('#connection')
 const voice = document.querySelector('#voice')
 const chapter = document.querySelector('#chapter')
+// The window is measured in audio seconds, independent of generation speed.
 const ahead = 300
 const behind = 120
 let request, jumpRequest
@@ -73,6 +74,7 @@ function currentPosition() {
   return {clip: current, second: resume || audio.currentTime, voice: voice.value}
 }
 
+// Keep failed saves pending so a reconnect can sync the newest local position.
 function syncProgress() {
   if (!pendingProgress || !navigator.onLine) return
   const progress = pendingProgress
@@ -199,6 +201,7 @@ function playCurrent() {
   return true
 }
 
+// Fetch one clip at a time and stop once the forward buffer reaches its target.
 async function fill() {
   if (filling || jumpRequest || retry || !navigator.onLine || !started || bufferedSeconds() >= ahead) return
   filling = true
@@ -228,6 +231,7 @@ function syncChapter() {
   chapter.value = String(book.chapters.findLast(item => item.clip <= current).clip)
 }
 
+// Cancel work tied to the old position before changing the clip or voice.
 function changePosition(index, second = 0, preserveBuffer = false) {
   request?.abort()
   jumpRequest?.abort()
