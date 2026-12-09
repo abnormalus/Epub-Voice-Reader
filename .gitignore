@@ -1,0 +1,11 @@
+.venv/
+.tools/
+.python/
+.uv-cache/
+__pycache__/
+models/
+*.wav
+input/
+output/
+*.epub
+.env

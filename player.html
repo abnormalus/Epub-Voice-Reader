@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calibre reader</title>
+<style>
+  :root { color-scheme: light dark; font: 100% system-ui; }
+  body { max-width: 36rem; margin: 12vh auto; padding: 0 1.25rem; }
+  h1 { font-family: Georgia, serif; }
+  audio { width: 100%; margin: 1rem 0; }
+  label { display: block; margin: .75rem 0; }
+  select { font: inherit; max-width: 100%; }
+  button { padding: .6rem 1rem; font: inherit; }
+</style>
+<main>
+  <h1 id="title">Calibre reader</h1>
+  <label>Voice <select id="voice" disabled></select></label>
+  <label>Chapter <select id="chapter" disabled></select></label>
+  <button id="start" disabled>Start listening</button>
+  <audio controls hidden></audio>
+  <p id="buffer">Loading book…</p>
+  <p id="status" role="status"></p>
+  <p id="connection" role="status"></p>
+</main>
+<script type="module">
+const audio = document.querySelector('audio')
+const start = document.querySelector('#start')
+const buffer = document.querySelector('#buffer')
+const status = document.querySelector('#status')
+const connection = document.querySelector('#connection')
+const voice = document.querySelector('#voice')
+const chapter = document.querySelector('#chapter')
+const target = 300
+let request
+let retry
+const clips = new Map()
+let book, current = 0, resume = 0, filling = false, started = false
+let lastSaved = 0
+
+function bufferedSeconds() {
+  let seconds = 0
+  for (const [index, clip] of clips) {
+    if (index >= current) seconds += clip.duration
+  }
+  return Math.max(0, seconds - audio.currentTime)
+}
+
+function save() {
+  if (!clips.has(current)) return
+  localStorage.setItem(book.key, JSON.stringify({current, time: resume || audio.currentTime, voice: voice.value}))
+}
+
+function showBuffer() {
+  const seconds = Math.floor(bufferedSeconds())
+  buffer.textContent = `Buffered ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · Target 5:00`
+}
+
+async function fill() {
+  if (filling || retry || !navigator.onLine || !started || bufferedSeconds() >= target) return
+  filling = true
+  const controller = new AbortController()
+  request = controller
+  try {
+    while (!controller.signal.aborted && bufferedSeconds() < target) {
+      let next = current
+      while (clips.has(next)) next++
+      if (next >= book.clips) break
+      const response = await fetch(`/audio/${voice.value}/${next}`, {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)])
+      })
+      if (!response.ok) throw new Error('Could not generate audio.')
+      const duration = Number(response.headers.get('X-Audio-Duration'))
+      if (!(duration > 0)) throw new Error('Missing audio duration.')
+      const blob = await response.blob()
+      if (controller.signal.aborted) break
+      clips.set(next, {duration, url: URL.createObjectURL(blob)})
+      connection.textContent = ''
+      showBuffer()
+      if (next === current && !audio.getAttribute('src')) {
+        audio.src = clips.get(current).url
+        if (resume > 0) {
+          audio.onloadedmetadata = () => {
+            audio.onloadedmetadata = null
+            audio.currentTime = Math.min(resume, audio.duration)
+            resume = 0
+          }
+        }
+        audio.hidden = false
+        status.textContent = ''
+        audio.play().catch(() => { status.textContent = 'Press Play to listen.' })
+      }
+    }
+  } catch (error) {
+    if (controller.signal.aborted) return
+    connection.textContent = 'Cannot reach narration. Buffered audio is still available. Retrying…'
+    retry = setTimeout(() => { retry = undefined; fill() }, 5000)
+  } finally {
+    filling = false
+    if (controller.signal.aborted) fill()
+  }
+}
+
+function syncChapter() {
+  chapter.value = String(book.chapters.findLast(item => item.clip <= current).clip)
+}
+
+function changePosition(index) {
+  request?.abort()
+  clearTimeout(retry)
+  retry = undefined
+  for (const clip of clips.values()) URL.revokeObjectURL(clip.url)
+  clips.clear()
+  audio.onloadedmetadata = null
+  audio.removeAttribute('src')
+  audio.load()
+  current = index
+  resume = 0
+  syncChapter()
+  localStorage.setItem(book.key, JSON.stringify({current, time: 0, voice: voice.value}))
+  showBuffer()
+  if (started) {
+    status.textContent = 'Preparing audio…'
+    fill()
+  }
+}
+
+voice.addEventListener('change', () => changePosition(current))
+chapter.addEventListener('change', () => changePosition(Number(chapter.value)))
+
+audio.addEventListener('ended', () => {
+  if (current + 1 >= book.clips) {
+    save()
+    status.textContent = 'End of book.'
+    return
+  }
+  URL.revokeObjectURL(clips.get(current).url)
+  clips.delete(current)
+  current++
+  syncChapter()
+  localStorage.setItem(book.key, JSON.stringify({current, time: 0, voice: voice.value}))
+  const next = clips.get(current)
+  if (next) {
+    audio.src = next.url
+    audio.play().catch(() => { status.textContent = 'Press Play to listen.' })
+  } else {
+    audio.removeAttribute('src')
+    audio.load()
+    status.textContent = 'Preparing the next passage…'
+  }
+  showBuffer()
+  fill()
+})
+audio.addEventListener('timeupdate', () => {
+  showBuffer()
+  // Refill in batches so hovering around the target does not trigger constant fetches.
+  if (bufferedSeconds() < target - 10) fill()
+  if (Date.now() - lastSaved > 2000) {
+    save()
+    lastSaved = Date.now()
+  }
+})
+audio.addEventListener('pause', save)
+window.addEventListener('pagehide', save)
+window.addEventListener('offline', () => {
+  connection.textContent = 'Offline. Playing from the buffer while audio is available.'
+})
+window.addEventListener('online', () => {
+  connection.textContent = ''
+  clearTimeout(retry)
+  retry = undefined
+  fill()
+})
+
+start.addEventListener('click', () => {
+  started = true
+  start.hidden = true
+  status.textContent = 'Preparing audio…'
+  fill()
+})
+
+try {
+  const response = await fetch('/book')
+  if (!response.ok) throw new Error('Could not open the book.')
+  book = await response.json()
+  const saved = JSON.parse(localStorage.getItem(book.key) || '{}')
+  current = Math.min(saved.current || 0, book.clips - 1)
+  resume = saved.time || 0
+  const groups = new Map()
+  for (const item of book.voices) {
+    if (!groups.has(item.group)) {
+      const group = document.createElement('optgroup')
+      group.label = item.group
+      groups.set(item.group, group)
+    }
+    groups.get(item.group).append(new Option(item.label, item.id))
+  }
+  voice.replaceChildren(...groups.values())
+  const preferred = saved.voice || 'af_heart'
+  if (book.voices.some(item => item.id === preferred)) voice.value = preferred
+  chapter.replaceChildren(...book.chapters.map(item => new Option(item.title, item.clip)))
+  syncChapter()
+  voice.disabled = false
+  chapter.disabled = false
+  document.querySelector('#title').textContent = book.title
+  start.textContent = current > 0 || resume > 0 ? 'Resume listening' : 'Start listening'
+  start.disabled = false
+  showBuffer()
+} catch (error) {
+  status.textContent = error.message
+}
+</script>
+</html>
