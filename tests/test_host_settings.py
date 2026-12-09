@@ -6,6 +6,7 @@ import re
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -48,7 +49,7 @@ class HostConfiguration(unittest.TestCase):
         self.path = Path(folder.name) / "auth.sqlite3"
         self.library = Path(folder.name) / "Calibre Library"
         self.library.mkdir()
-        with sqlite3.connect(self.library / "metadata.db") as db:
+        with closing(sqlite3.connect(self.library / "metadata.db")) as db, db:
             db.execute("CREATE TABLE books (title TEXT)")
         self.app = Flask(__name__, template_folder=str(root / "templates"))
         self.app.config["DESKTOP_READER"] = True

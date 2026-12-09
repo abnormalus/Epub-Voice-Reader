@@ -113,7 +113,8 @@ def main():
     if not args.container:
         os.environ["READER_DESKTOP"] = "1"
     models = Path(os.environ.setdefault("MODEL_DIR", str(data / "models") if not args.container else "/models"))
-    logging.basicConfig(level=logging.INFO, filename=data / "reader.log", format="%(asctime)s %(levelname)s %(message)s")
+    handler = logging.StreamHandler() if args.container else logging.FileHandler(data / "reader.log")
+    logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(message)s")
 
     import player
 

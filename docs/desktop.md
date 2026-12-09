@@ -10,8 +10,8 @@ and verify the Kokoro files. The downloads total about 340 MiB and are reused.
 Run `Epub-Reader-Windows-x64.exe`. The installer asks for the Calibre folder.
 You can leave it blank and choose the folder on first run. The optional
 **Run Epub Reader in the background when I sign in** task starts the reader
-without opening a browser. Open Epub Reader from Start or visit
-`http://127.0.0.1:8085` to use it.
+without opening a browser. If the background task is running, visit
+`http://127.0.0.1:8085` directly. Otherwise, open Epub Reader from Start.
 
 Settings, model files, and logs are kept under
 `%LOCALAPPDATA%\Epub Reader`. The app itself defaults to
