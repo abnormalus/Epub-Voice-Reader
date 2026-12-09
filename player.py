@@ -141,6 +141,7 @@ def index():
     return render_template(
         "library.html", books=books, authors=authors, genres=genres, total=total,
         page=page, pages=max(1, (total + 29) // 30), query=query, author=author, genre=genre,
+        voice_options=[voice_option(voice) for voice in voices], default_voice=DEFAULT_VOICE,
     )
 
 

@@ -1,4 +1,5 @@
 import {bufferWindow, offsetPosition} from './navigation.js'
+import {readPreferences} from './preferences.js'
 
 const api = `/api/books/${document.querySelector('#reader').dataset.bookId}`
 const progressKey = `epub-reader-progress:${api}`
@@ -434,8 +435,9 @@ try {
     groups.get(item.group).append(new Option(item.label, item.id))
   }
   voice.replaceChildren(...groups.values())
-  const preferred = saved.voice || book.defaultVoice
-  if (book.voices.some(item => item.id === preferred)) voice.value = preferred
+  const preferred = [saved.voice, readPreferences().voice, book.defaultVoice]
+    .find(candidate => book.voices.some(item => item.id === candidate))
+  if (preferred) voice.value = preferred
   activeVoice = voice.value
   chapter.replaceChildren(...book.chapters.map(item => new Option(item.title, item.clip)))
   syncChapter()

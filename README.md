@@ -2,7 +2,9 @@
 
 A self-hosted web app for browsing a Calibre library and listening to EPUBs
 with Kokoro. Michael is the default voice. The Voice menu lists all voices
-in the installed pack.
+in the installed pack. Open **Preferences** on the library home page to
+choose a default voice and an accent color. Preferences are saved per
+browser. Books with saved progress resume using their saved voice.
 
 ## Unraid setup
 

@@ -8,7 +8,12 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='reader.css') }}">
 </head>
 <body>
-  <header class="site-header"><a href="/"><span class="brand-icon" aria-hidden="true">▤</span> Epub Voice Reader</a></header>
+  <header class="site-header">
+    <a href="/"><span class="brand-icon" aria-hidden="true">▤</span> Epub Voice Reader</a>
+    {% block header_actions %}{% endblock %}
+  </header>
   <main>{% block content %}{% endblock %}</main>
+  {% block dialogs %}{% endblock %}
+  <script type="module" src="{{ url_for('static', filename='preferences.js') }}"></script>
 </body>
 </html>

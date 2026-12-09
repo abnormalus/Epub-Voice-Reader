@@ -1,4 +1,39 @@
 {% extends "layout.html" %}
+{% block header_actions %}
+<button id="preferences-open" type="button" aria-haspopup="dialog">Preferences</button>
+{% endblock %}
+{% block dialogs %}
+<dialog id="preferences" aria-labelledby="preferences-title">
+  <form id="preferences-form" method="dialog">
+    <h2 id="preferences-title">Preferences</h2>
+    <label>Default voice
+      <select name="voice" id="default-voice">
+        {% for group, options in voice_options | groupby('group') %}
+        <optgroup label="{{ group }}">
+          {% for option in options %}
+          <option value="{{ option.id }}"{% if option.id == default_voice %} selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    </label>
+    <fieldset class="accent-options">
+      <legend>Accent color</legend>
+      {% for id, name in [('green', 'Forest'), ('blue', 'Ocean'), ('violet', 'Iris'), ('amber', 'Amber')] %}
+      <label class="accent-option">
+        <input type="radio" name="accent" value="{{ id }}"{% if id == 'green' %} checked{% endif %}>
+        <span class="swatch" data-swatch="{{ id }}" aria-hidden="true"></span>{{ name }}
+      </label>
+      {% endfor %}
+    </fieldset>
+    <p id="preferences-status" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" id="preferences-cancel">Cancel</button>
+      <button type="submit" class="primary-button">Save preferences</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
 {% block content %}
 <h1>Library</h1>
 <form method="get" class="filters">
