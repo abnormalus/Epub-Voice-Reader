@@ -142,9 +142,11 @@ and local checks.
 
 The **Publish to Docker Hub** GitHub Actions workflow builds a Linux x86-64
 image from the same Dockerfile used for local installs. It is triggered
-manually and defaults to build-only. To publish, set the repository variable `DOCKERHUB_USERNAME` and the repository
-secret `DOCKERHUB_TOKEN` with write access to a public Docker Hub repository
-named `epub-voice-reader`, then run the workflow on `main` with the publish option enabled.
+manually and defaults to build-only. Configure the GitHub Actions environment
+named `Dockerhub` with the environment variable `DOCKERHUB_USERNAME` and
+environment secret `DOCKERHUB_TOKEN`. The token needs write access to the public
+Docker Hub repository `epub-voice-reader`. Run the workflow on `main` with the
+publish option enabled to push the `latest` and commit-specific tags.
 
 To install a published image with plain Docker, substitute
 `<dockerhub-username>/epub-voice-reader:latest` for `kokoro-reader` in
