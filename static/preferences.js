@@ -1,9 +1,16 @@
+import {readDevicePreferences, saveDevicePreferences} from './device.js'
+
 const storageKey = 'epub-reader-preferences'
 const accents = new Set(['green', 'blue', 'violet', 'amber'])
 
 export function readPreferences() {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey)) || {}
+    let saved = readDevicePreferences()
+    if (!saved) {
+      saved = JSON.parse(localStorage.getItem(storageKey))
+      if (saved) saveDevicePreferences(saved)
+    }
+    saved = saved || {}
     return {
       voice: typeof saved.voice === 'string' ? saved.voice : '',
       accent: accents.has(saved.accent) ? saved.accent : 'green',
@@ -18,9 +25,7 @@ function applyAccent() {
 }
 
 applyAccent()
-window.addEventListener('storage', event => {
-  if (event.key === storageKey || event.key === null) applyAccent()
-})
+window.addEventListener('focus', applyAccent)
 
 const dialog = document.querySelector('#preferences')
 if (dialog) {
@@ -41,7 +46,11 @@ if (dialog) {
   form.addEventListener('submit', event => {
     event.preventDefault()
     try {
-      localStorage.setItem(storageKey, JSON.stringify({voice: voice.value, accent: form.elements.accent.value}))
+      const preferences = {voice: voice.value, accent: form.elements.accent.value}
+      if (!saveDevicePreferences(preferences)) {
+        status.textContent = 'Enable cookies for this site to save your preferences.'
+        return
+      }
       applyAccent()
       dialog.close()
     } catch {

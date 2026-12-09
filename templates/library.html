@@ -42,6 +42,27 @@
 {% endblock %}
 {% block content %}
 <h1>Library</h1>
+{% if recent %}
+<section class="recent-books" aria-labelledby="recent-heading">
+  <h2 id="recent-heading">Recent books</h2>
+  <ul class="recent-grid">
+    {% for book in recent %}
+    <li>
+      <a class="recent-book" href="{{ url_for('reader', book_id=book.id, resume='device') }}" title="{{ book.title }}">
+        <span class="recent-art" aria-hidden="true">
+          {% if book.has_cover %}
+          <img src="{{ url_for('cover', book_id=book.id) }}" alt="">
+          {% else %}
+          <span>▤</span>
+          {% endif %}
+        </span>
+        <span class="recent-title">{{ book.title }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 <form method="get" class="filters">
   <label>Search <input name="q" type="search" value="{{ query }}" placeholder="Title, author, or tag" maxlength="200"></label>
   <label>Author

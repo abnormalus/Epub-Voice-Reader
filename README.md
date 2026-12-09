@@ -83,7 +83,7 @@ Use `docker logs kokoro-reader` to inspect startup.
   Bookmarks require a connection to save or delete.
 - Open the gear in the library header to set the default narrator and accent.
   Michael is the initial default. The accent follows the system light or
-  dark mode, and preferences are saved per browser. Resumed books use
+  dark mode, and preferences are saved in a device-local browser cookie. Resumed books use
   their saved voice to preserve timing.
 
 ## Add to your home screen
@@ -91,6 +91,9 @@ Use `docker logs kokoro-reader` to inspect startup.
 Open the library in your phone's browser and choose **Add to Home Screen**.
 The shortcut is named **Epub Reader**. If you already saved an older shortcut,
 remove it and add the updated library again to refresh its name and icon.
+The shortcut opens the library. After you listen to a book, its cover appears
+under **Recent books** above search. Select a cover to resume at the position
+saved for that book on this device.
 
 ## Storage and settings
 

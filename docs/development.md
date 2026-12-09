@@ -10,7 +10,7 @@
 | `kokoro_test.py` | Parses EPUB package metadata, follows the spine, reads EPUB 2 and 3 navigation, and includes a standalone narration benchmark |
 | `templates/`, `static/reader.css` | Server-rendered pages and responsive system light/dark styles |
 | `static/player.js`, `static/navigation.js` | Audio fetching, buffering, jumps, bookmarks, and browser-side progress |
-| `static/preferences.js` | Browser-local default voice and accent |
+| `static/preferences.js`, `static/device.js` | Device-local cookies for default voice, accent, and recent listening positions |
 | `Dockerfile`, `compose.yaml` | Runtime image and a three-mount local deployment |
 
 ## How playback works

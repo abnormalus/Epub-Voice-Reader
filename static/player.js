@@ -1,7 +1,10 @@
 import {bufferWindow, offsetPosition} from './navigation.js'
 import {readPreferences} from './preferences.js'
+import {readRecentPosition, saveRecentPosition} from './device.js'
 
-const api = `/api/books/${document.querySelector('#reader').dataset.bookId}`
+const bookId = Number(document.querySelector('#reader').dataset.bookId)
+const api = `/api/books/${bookId}`
+const resumeDevice = new URLSearchParams(location.search).get('resume') === 'device'
 const progressKey = `epub-reader-progress:${api}`
 const bookmarkStatus = document.querySelector('#bookmark-status')
 const bookmarkList = document.querySelector('#bookmarks')
@@ -93,7 +96,12 @@ function save(force = false, second) {
   const position = currentPosition()
   if (second !== undefined) position.second = second
   pendingProgress = {...position, updated: Date.now()}
-  localStorage.setItem(progressKey, JSON.stringify(pendingProgress))
+  if (started) saveRecentPosition(bookId, book.key, pendingProgress)
+  try {
+    localStorage.setItem(progressKey, JSON.stringify(pendingProgress))
+  } catch {
+    // The device cookie and server save can still work with storage disabled.
+  }
   syncProgress()
 }
 
@@ -371,7 +379,10 @@ audio.addEventListener('timeupdate', () => {
     lastSaved = Date.now()
   }
 })
-audio.addEventListener('play', updateTransport)
+audio.addEventListener('play', () => {
+  updateTransport()
+  save()
+})
 audio.addEventListener('pause', () => {
   updateTransport()
   save()
@@ -421,10 +432,21 @@ try {
   const response = await fetch(api)
   if (!response.ok) throw new Error('Could not open the book.')
   book = await response.json()
-  const local = JSON.parse(localStorage.getItem(progressKey) || '{}')
-  const saved = (local.updated || 0) > (book.progress?.updated || 0) ? local : book.progress || {}
-  if (saved === local) {
-    pendingProgress = local
+  let local
+  try {
+    local = JSON.parse(localStorage.getItem(progressKey))
+  } catch {
+    local = null
+  }
+  const last = readRecentPosition(bookId, book.key)
+  const device = last &&
+    Number.isInteger(last.clip) && last.clip >= 0 && last.clip < book.clips &&
+    Number.isFinite(last.second) && last.second >= 0 && last.second <= 600 ? last : null
+  const ownPosition = (device?.updated || 0) > (local?.updated || 0) ? device : local
+  const localIsNewer = (ownPosition?.updated || 0) > (book.progress?.updated || 0)
+  const saved = (resumeDevice && device) || (localIsNewer && ownPosition) || book.progress || {}
+  if (saved === ownPosition && localIsNewer) {
+    pendingProgress = ownPosition
     syncProgress()
   }
   current = Math.min(saved.clip || 0, book.clips - 1)
@@ -455,7 +477,7 @@ try {
   restartBook.disabled = false
   restartChapter.disabled = false
   showBuffer()
-  if (saved.clip > 0 || saved.second > 0) beginListening()
+  if ((resumeDevice && device) || saved.clip > 0 || saved.second > 0) beginListening()
 } catch (error) {
   status.textContent = error.message
 }

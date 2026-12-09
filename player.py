@@ -1,6 +1,7 @@
 """Calibre library and CPU-limited Kokoro reader."""
 
 import io
+import json
 import math
 import os
 import re
@@ -9,6 +10,7 @@ from bisect import bisect_right
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
+from urllib.parse import unquote
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
@@ -130,6 +132,30 @@ def reader_error(error):
     return render_template("error.html", message=error.description), error.code
 
 
+def recent_books(db):
+    """Resolve this device's recent book IDs against the mounted Calibre library."""
+    try:
+        saved = json.loads(unquote(request.cookies.get("epub_reader_recent", "")))
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(saved, list):
+        return []
+
+    recent, seen = [], set()
+    for item in saved[:6]:
+        book_id = item.get("bookId") if isinstance(item, dict) else None
+        if type(book_id) is not int or not 0 < book_id < 2**63 or book_id in seen:
+            continue
+        record = book_record(db, book_id)
+        if record is None or item.get("bookKey") != record["uuid"]:
+            continue
+        if book_file(library_root, record, record["name"] + ".epub") is None:
+            continue
+        seen.add(book_id)
+        recent.append({"id": book_id, "title": record["title"], "has_cover": record["has_cover"]})
+    return recent
+
+
 @app.get("/")
 def index():
     query = request.args.get("q", "").strip()[:200]
@@ -139,12 +165,13 @@ def index():
     try:
         with catalogue(library_root) as db:
             books, authors, genres, total, page = listing(db, query, author, genre, page)
+            recent = recent_books(db)
     except (OSError, sqlite3.Error):
         return render_template("error.html", message="Could not read Calibre. Mount the library folder containing metadata.db at /library."), 503
     return render_template(
         "library.html", books=books, authors=authors, genres=genres, total=total,
         page=page, pages=max(1, (total + 29) // 30), query=query, author=author, genre=genre,
-        voice_options=[voice_option(voice) for voice in voices], default_voice=DEFAULT_VOICE,
+        voice_options=[voice_option(voice) for voice in voices], default_voice=DEFAULT_VOICE, recent=recent,
     )
 
 
@@ -169,7 +196,7 @@ def metadata(book_id):
     record, passages, chapters = open_book(book_id)
     progress, bookmarks = reader_state.read(state_path, record["uuid"])
     return jsonify(
-        title=record["title"], clips=len(passages), chapters=chapters,
+        title=record["title"], key=record["uuid"], clips=len(passages), chapters=chapters,
         defaultVoice=DEFAULT_VOICE, progress=progress, bookmarks=bookmarks,
         voices=[voice_option(voice) for voice in voices],
     )
