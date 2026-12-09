@@ -129,3 +129,7 @@ named `epub-voice-reader`, then run the workflow on `main` with the publish opti
 To install a published image with plain Docker, substitute
 `<dockerhub-username>/epub-voice-reader:latest` for `kokoro-reader` in
 the run command. Keep the model, library, and reader-state mounts.
+
+## Support
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/L8T22C48S7)
