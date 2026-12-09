@@ -132,4 +132,6 @@ the run command. Keep the model, library, and reader-state mounts.
 
 ## Support
 
+Tipping is completely optional and never expected. If you enjoy the app and want to support further development, you can leave a tip on Ko-fi.
+
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/L8T22C48S7)
