@@ -150,6 +150,10 @@ To install a published image with plain Docker, substitute
 `<dockerhub-username>/epub-voice-reader:latest` for `kokoro-reader` in
 the run command. Keep the model, library, and reader-state mounts.
 
+## License
+
+The application source is released under the [MIT License](LICENSE).
+
 ## Support
 
 Tipping is completely optional and never expected. If you enjoy the app and want to support further development, you can leave a tip on Ko-fi.
