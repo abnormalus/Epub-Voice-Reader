@@ -1,3 +1,5 @@
+import {offsetPosition} from './navigation.js'
+
 const api = `/api/books/${document.querySelector('#reader').dataset.bookId}`
 const progressKey = `epub-reader-progress:${api}`
 const bookmarkStatus = document.querySelector('#bookmark-status')
@@ -11,18 +13,26 @@ const connection = document.querySelector('#connection')
 const voice = document.querySelector('#voice')
 const chapter = document.querySelector('#chapter')
 const target = 300
-let request
+let request, jumpRequest
 let retry
 const clips = new Map()
 let book, current = 0, resume = 0, filling = false, started = false
-let lastSaved = 0, pendingProgress
+let lastSaved = 0, pendingProgress, autoplay = true, activeVoice
+const restartBook = document.querySelector('#restart-book')
+const restartChapter = document.querySelector('#restart-chapter')
+const back = document.querySelector('#back')
+const forward = document.querySelector('#forward')
+
+function updateTransport() {
+  back.disabled = forward.disabled = !started || Boolean(jumpRequest)
+}
 
 function bufferedSeconds() {
   let seconds = 0
-  for (const [index, clip] of clips) {
-    if (index >= current) seconds += clip.duration
+  for (let index = current; clips.has(index); index++) {
+    seconds += clips.get(index).duration
   }
-  return Math.max(0, seconds - audio.currentTime)
+  return Math.max(0, seconds - (resume || audio.currentTime))
 }
 
 function currentPosition() {
@@ -112,8 +122,54 @@ function showBuffer() {
   buffer.textContent = `Buffered ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · Target 5:00`
 }
 
+function discard(index) {
+  URL.revokeObjectURL(clips.get(index).url)
+  clips.delete(index)
+}
+
+function pruneHistory() {
+  let seconds = 0
+  let first = current
+  while (seconds < 35 && clips.has(first - 1)) {
+    seconds += clips.get(--first).duration
+  }
+  for (const index of clips.keys()) {
+    if (index < first) discard(index)
+  }
+}
+
+async function loadClip(index, signal) {
+  if (clips.has(index)) return clips.get(index)
+  if (!navigator.onLine) throw new Error('This part has not been buffered. Reconnect to jump there.')
+  const response = await fetch(`${api}/audio/${activeVoice}/${index}`, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(60000)])
+  })
+  if (!response.ok) throw new Error('Could not generate audio.')
+  const duration = Number(response.headers.get('X-Audio-Duration'))
+  if (!(duration > 0)) throw new Error('Missing audio duration.')
+  const blob = await response.blob()
+  signal.throwIfAborted()
+  if (!clips.has(index)) clips.set(index, {duration, url: URL.createObjectURL(blob)})
+  return clips.get(index)
+}
+
+function playCurrent() {
+  const clip = clips.get(current)
+  if (!clip) return false
+  audio.onloadedmetadata = () => {
+    audio.onloadedmetadata = null
+    if (resume > 0) audio.currentTime = Math.min(resume, audio.duration)
+    resume = 0
+    if (autoplay) audio.play().catch(() => { status.textContent = 'Press Play to resume listening.' })
+  }
+  audio.src = clip.url
+  audio.hidden = false
+  status.textContent = ''
+  return true
+}
+
 async function fill() {
-  if (filling || retry || !navigator.onLine || !started || bufferedSeconds() >= target) return
+  if (filling || jumpRequest || retry || !navigator.onLine || !started || bufferedSeconds() >= target) return
   filling = true
   const controller = new AbortController()
   request = controller
@@ -122,30 +178,10 @@ async function fill() {
       let next = current
       while (clips.has(next)) next++
       if (next >= book.clips) break
-      const response = await fetch(`${api}/audio/${voice.value}/${next}`, {
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)])
-      })
-      if (!response.ok) throw new Error('Could not generate audio.')
-      const duration = Number(response.headers.get('X-Audio-Duration'))
-      if (!(duration > 0)) throw new Error('Missing audio duration.')
-      const blob = await response.blob()
-      if (controller.signal.aborted) break
-      clips.set(next, {duration, url: URL.createObjectURL(blob)})
+      await loadClip(next, controller.signal)
       connection.textContent = ''
       showBuffer()
-      if (next === current && !audio.getAttribute('src')) {
-        audio.src = clips.get(current).url
-        if (resume > 0) {
-          audio.onloadedmetadata = () => {
-            audio.onloadedmetadata = null
-            audio.currentTime = Math.min(resume, audio.duration)
-            resume = 0
-          }
-        }
-        audio.hidden = false
-        status.textContent = ''
-        audio.play().catch(() => { status.textContent = 'Press Play to listen.' })
-      }
+      if (next === current && !audio.getAttribute('src')) playCurrent()
     }
   } catch (error) {
     if (controller.signal.aborted) return
@@ -161,28 +197,66 @@ function syncChapter() {
   chapter.value = String(book.chapters.findLast(item => item.clip <= current).clip)
 }
 
-function changePosition(index, second = 0) {
+function changePosition(index, second = 0, preserveBuffer = false) {
   request?.abort()
+  jumpRequest?.abort()
+  jumpRequest = undefined
   clearTimeout(retry)
   retry = undefined
-  for (const clip of clips.values()) URL.revokeObjectURL(clip.url)
-  clips.clear()
+  const sameVoice = activeVoice === voice.value
+  activeVoice = voice.value
+  if (!sameVoice || (!preserveBuffer && !clips.has(index))) {
+    for (const index of clips.keys()) discard(index)
+  }
   audio.onloadedmetadata = null
   audio.removeAttribute('src')
   audio.load()
   current = index
   resume = second
+  pruneHistory()
   syncChapter()
-  save(true)
+  save(true, second)
   showBuffer()
-  if (started) {
-    status.textContent = 'Preparing audio…'
-    fill()
+  updateTransport()
+  if (started && !playCurrent()) status.textContent = 'Preparing audio…'
+  fill()
+}
+
+async function jump(offset) {
+  if (jumpRequest) return
+  const controller = new AbortController()
+  const position = currentPosition()
+  const wasPlaying = !audio.paused
+  jumpRequest = controller
+  request?.abort()
+  updateTransport()
+  audio.pause()
+  try {
+    const destination = await offsetPosition(position, offset, book.clips, async index => {
+      return (await loadClip(index, controller.signal)).duration
+    })
+    controller.signal.throwIfAborted()
+    autoplay = wasPlaying
+    changePosition(destination.clip, destination.second, true)
+  } catch (error) {
+    if (controller.signal.aborted) return
+    status.textContent = error.message
+    if (wasPlaying) audio.play().catch(() => {})
+  } finally {
+    if (jumpRequest === controller) {
+      jumpRequest = undefined
+      updateTransport()
+      fill()
+    }
   }
 }
 
 voice.addEventListener('change', () => changePosition(current))
 chapter.addEventListener('change', () => changePosition(Number(chapter.value)))
+restartBook.addEventListener('click', () => changePosition(0))
+restartChapter.addEventListener('click', () => changePosition(Number(chapter.value)))
+back.addEventListener('click', () => jump(-30))
+forward.addEventListener('click', () => jump(30))
 
 audio.addEventListener('ended', () => {
   if (current + 1 >= book.clips) {
@@ -190,15 +264,12 @@ audio.addEventListener('ended', () => {
     status.textContent = 'End of book.'
     return
   }
-  URL.revokeObjectURL(clips.get(current).url)
-  clips.delete(current)
   current++
+  resume = 0
+  autoplay = true
+  pruneHistory()
   syncChapter()
-  const next = clips.get(current)
-  if (next) {
-    audio.src = next.url
-    audio.play().catch(() => { status.textContent = 'Press Play to listen.' })
-  } else {
+  if (!playCurrent()) {
     audio.removeAttribute('src')
     audio.load()
     status.textContent = 'Preparing the next passage…'
@@ -218,6 +289,9 @@ audio.addEventListener('timeupdate', () => {
 })
 audio.addEventListener('pause', save)
 window.addEventListener('pagehide', save)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') save()
+})
 window.addEventListener('offline', () => {
   connection.textContent = 'Offline. Playing from the buffer while audio is available.'
 })
@@ -229,12 +303,16 @@ window.addEventListener('online', () => {
   fill()
 })
 
-start.addEventListener('click', () => {
+function beginListening() {
   started = true
+  autoplay = true
   start.hidden = true
+  updateTransport()
   status.textContent = 'Preparing audio…'
   fill()
-})
+}
+
+start.addEventListener('click', beginListening)
 
 try {
   const response = await fetch(api)
@@ -260,6 +338,7 @@ try {
   voice.replaceChildren(...groups.values())
   const preferred = saved.voice || book.defaultVoice
   if (book.voices.some(item => item.id === preferred)) voice.value = preferred
+  activeVoice = voice.value
   chapter.replaceChildren(...book.chapters.map(item => new Option(item.title, item.clip)))
   syncChapter()
   voice.disabled = false
@@ -269,7 +348,10 @@ try {
   document.querySelector('#title').textContent = book.title
   start.textContent = current > 0 || resume > 0 ? 'Resume listening' : 'Start listening'
   start.disabled = false
+  restartBook.disabled = false
+  restartChapter.disabled = false
   showBuffer()
+  if (saved.clip > 0 || saved.second > 0) beginListening()
 } catch (error) {
   status.textContent = error.message
 }

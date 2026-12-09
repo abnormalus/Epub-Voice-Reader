@@ -29,3 +29,5 @@ button, select { cursor: pointer; }
 #start { margin-top: 1rem; }
 .reader section { border-top: 1px solid var(--line); margin-top: 1.5rem; }
 p[role="status"]:empty { display: none; }
+
+.transport { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }

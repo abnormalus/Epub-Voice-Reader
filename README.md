@@ -41,8 +41,12 @@ Search covers Calibre titles, authors, tags, and a text or enumeration custom
 column named Genre or Genres, if present. The Author and Genre or tag filters
 can be combined with search. The library lists books with an EPUB format.
 
-The player follows the EPUB table of contents, saves progress, and can save,
-open, or delete named bookmarks. The browser keeps a rolling buffer of about
+The player follows the EPUB table of contents, autosaves progress, and loads
+the saved position when a book is reopened. If the browser blocks autoplay,
+press Play. Use Restart book, Restart chapter, or the 30-second jump buttons
+to navigate independently of clip boundaries. The player keeps recent audio
+for backward jumps during connection interruptions. You can also save, open,
+or delete named bookmarks. The browser keeps a rolling buffer of about
 five minutes while the page is open and refills when it can reach Unraid.
 Resume position is stored on the server, with a browser copy for connection
 interruptions. Bookmarks require a connection to save or delete.

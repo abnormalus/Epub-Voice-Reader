@@ -10,6 +10,12 @@
   </div>
   <button id="start" disabled>Start listening</button>
   <audio controls hidden></audio>
+  <div class="transport" aria-label="Playback navigation" role="group">
+    <button id="restart-book" disabled>Restart book</button>
+    <button id="restart-chapter" disabled>Restart chapter</button>
+    <button id="back" disabled>Back 30 seconds</button>
+    <button id="forward" disabled>Skip 30 seconds</button>
+  </div>
   <p class="muted" id="buffer">Loading book…</p>
   <p id="status" role="status"></p>
   <p id="connection" role="status"></p>
