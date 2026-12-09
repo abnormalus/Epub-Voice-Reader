@@ -1,6 +1,7 @@
 **
 !Dockerfile
 !LICENSE
+!auth.py
 !kokoro_test.py
 !library.py
 !reader_state.py

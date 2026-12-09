@@ -257,3 +257,22 @@ button { border-radius: .9rem; }
   width: 100%; overflow: hidden; overflow-wrap: anywhere;
   font-size: .78rem; font-weight: 650; line-height: 1.2;
 }
+
+.site-actions { margin-inline-start: auto; display: flex; flex-wrap: wrap; gap: .5rem; }
+.site-actions:empty { display: none; }
+.access-card {
+  max-width: 33rem; margin-inline: auto; padding: clamp(1rem, 4vw, 2rem);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 1.2rem;
+  box-shadow: var(--shadow); overflow-wrap: anywhere;
+}
+.access-card h1 { font-size: clamp(2rem, 6vw, 3rem); }
+.access-card h2:not(:first-child) { margin-top: 1.3rem; }
+.access-form { display: grid; gap: .75rem; }
+.access-form button, .access-alternative button { width: 100%; }
+.access-alternative { margin-top: .8rem; }
+.access-error { border: 1px solid var(--border); padding: .65rem; border-radius: .6rem; }
+.access-modes { display: grid; gap: .65rem; }
+.access-modes > div { padding: .7rem; border-radius: .7rem; background: var(--surface-soft); }
+.access-modes dt { display: flex; flex-wrap: wrap; gap: .4rem; font-weight: 700; }
+.access-modes dt strong { color: var(--accent); font-size: .8rem; align-self: center; }
+.access-modes dd { margin: 0; color: var(--muted); }

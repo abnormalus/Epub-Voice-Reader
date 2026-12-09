@@ -22,8 +22,9 @@ bookmarks, and automatic resume.
   The model and voice pack together use about 340 MiB of disk space.
   Narration runs locally once setup is complete.
 
-The app has no login. Everyone who can reach it can browse the mounted library
-and use the shared reading state. Run it on a trusted network.
+The default private mode has no app sign-in. Everyone who can reach it can
+browse the mounted library and use the shared reading state. For internet
+access, configure [public HTTPS access and sign-in](docs/public-access.md).
 
 ## Build and run with Compose
 
@@ -123,7 +124,7 @@ saved for that book on this device.
 | `/models` | `./models` | Read-only Kokoro model and voice pack |
 | `/data` | `./reader-data` | Writable SQLite database for bookmarks and progress |
 
-Compose defaults to host port `8085` and a CPU quota of `0.75` logical CPUs.
+The app listens on container port `8080`. Compose defaults to host port `8085` and a CPU quota of `0.75` logical CPUs.
 You can change these with `READER_PORT` and `READER_CPUS` in `.env`.
 Increase the CPU quota if narration consistently generates slower than
 playback. Kokoro uses a single ONNX CPU thread and English pronunciation in

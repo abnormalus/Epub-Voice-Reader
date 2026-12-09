@@ -19,6 +19,7 @@ import soundfile
 from flask import Flask, abort, jsonify, render_template, request, send_file
 from kokoro_onnx import Kokoro
 
+from auth import install_auth
 from kokoro_test import read_epub
 from library import book_file, book_record, catalogue, listing
 import reader_state
@@ -27,6 +28,7 @@ app = Flask(__name__)
 library_root = Path(os.environ.get("CALIBRE_DIR", "/library")).resolve()
 state_path = Path(os.environ.get("READER_DATA_DIR", "/data")) / "reader.sqlite3"
 reader_state.initialize(state_path)
+install_auth(app, state_path.with_name("auth.sqlite3"))
 DEFAULT_VOICE = "am_michael"
 
 

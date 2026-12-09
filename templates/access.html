@@ -1,0 +1,68 @@
+{% extends "layout.html" %}
+{% block title %}Access · Epub Reader{% endblock %}
+{% block content %}
+<section class="access-card" aria-labelledby="access-heading">
+  {% if not setup %}<a class="back-link" href="{{ url_for('index') }}">← Library</a>{% endif %}
+  <h1 id="access-heading">{{ 'Set up public access' if setup else 'Access' }}</h1>
+  {% if error %}<p class="access-error" role="alert">{{ error }}</p>{% endif %}
+
+  {% if setup %}
+    <p>Create the owner account to start using the reader over HTTPS.</p>
+    {% if can_setup %}
+    <form method="post" action="{{ url_for('auth.setup') }}" class="access-form">
+      <input type="hidden" name="csrf_token" value="{{ reader_csrf() }}">
+      <label>Setup token <input type="password" name="setup_token" autocomplete="off" required></label>
+      <label>Username <input name="username" autocomplete="username" maxlength="64" required></label>
+      <label>Password <input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+      <label>Confirm password <input type="password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+      <button class="primary-button" type="submit">Create owner account</button>
+    </form>
+    {% else %}
+    <p>Set <code>READER_SETUP_TOKEN</code> in the container configuration and restart to create the owner account.</p>
+    {% endif %}
+  {% else %}
+    <dl class="access-modes">
+      <div>
+        <dt>Private network {% if not owner %}<strong>Active</strong>{% endif %}</dt>
+        <dd>Use the reader on your LAN or VPN without an app sign-in.</dd>
+      </div>
+      <div>
+        <dt>Public with sign-in {% if public and owner %}<strong>Active</strong>{% endif %}</dt>
+        <dd>Use a public HTTPS address with password or Google sign-in.</dd>
+      </div>
+    </dl>
+    {% if not public %}
+    <p>To enable public mode, configure an HTTPS reverse proxy and set <code>READER_PUBLIC_URL</code> on the container.</p>
+    <a href="https://github.com/abnormalus/Epub-Voice-Reader/blob/main/docs/public-access.md">Public hosting setup guide</a>
+    {% endif %}
+    {% if owner %}
+    <h2>Username and password</h2>
+    <p>Owner username <strong>{{ owner.username }}</strong></p>
+    <form method="post" action="{{ url_for('auth.change_password') }}" class="access-form">
+      <input type="hidden" name="csrf_token" value="{{ reader_csrf() }}">
+      <label>Current password <input type="password" name="current_password" autocomplete="current-password" maxlength="256" required></label>
+      <label>New password <input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+      <label>Confirm new password <input type="password" name="confirm_password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+      <button type="submit">Change password</button>
+    </form>
+    <h2>Google sign-in</h2>
+    {% if owner.google_subject %}
+    <p>A Google account is linked. Your password is still available for recovery.</p>
+    <form method="post" action="{{ url_for('auth.google_unlink') }}">
+      <input type="hidden" name="csrf_token" value="{{ reader_csrf() }}">
+      <button type="submit">Unlink Google</button>
+    </form>
+    {% elif google_ready %}
+    <p>Link your Google account to use it for sign-in. Your password stays available for recovery.</p>
+    <form method="post" action="{{ url_for('auth.google_link') }}" class="access-form">
+      <input type="hidden" name="csrf_token" value="{{ reader_csrf() }}">
+      <label>Current password <input type="password" name="current_password" autocomplete="current-password" maxlength="256" required></label>
+      <button type="submit">Link Google account</button>
+    </form>
+    {% else %}
+    <p>Google sign-in is optional. Add the Google OAuth client details to the container to offer it.</p>
+    {% endif %}
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

@@ -4,6 +4,7 @@
 
 | Path | Responsibility |
 | --- | --- |
+| `auth.py` | Public mode, owner login, CSRF, and optional Google OpenID Connect |
 | `player.py` | Flask routes, EPUB passage construction, Kokoro inference, and request validation |
 | `library.py` | Opens Calibre's SQLite database read-only, builds catalogue queries, and resolves files inside the library root |
 | `reader_state.py` | Stores bookmarks and progress in the app's SQLite database |
@@ -44,7 +45,7 @@ a read-only smoke test.
 ```sh
 sh scripts/download-models.sh
 python3.12 -m venv .venv
-.venv/bin/python -m pip install flask==3.1.2 kokoro-onnx==0.6.1 soundfile==0.14.0
+.venv/bin/python -m pip install flask==3.1.2 kokoro-onnx==0.6.1 soundfile==0.14.0 authlib==1.9.11 requests==2.34.2
 CALIBRE_DIR=/path/to/library MODEL_DIR="$PWD/models" READER_DATA_DIR="$(mktemp -d)" \
   .venv/bin/python -c 'from player import app; app.run(host="127.0.0.1", port=8080)'
 ```
@@ -60,6 +61,11 @@ starting the app:
 ```sh
 .venv/bin/python kokoro_test.py /path/to/sample.epub --voice am_michael
 ```
+
+Run the authentication regression tests with
+`.venv/bin/python -m unittest discover -s tests`. They use a temporary database
+and mock Google network calls. Follow the [public hosting guide](public-access.md)
+to test a live proxy and Google OAuth client.
 
 Before releasing an image, build and start it using the three documented
 mounts. Check that the catalogue and playback work while the library and

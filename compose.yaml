@@ -5,7 +5,13 @@ services:
     restart: unless-stopped
     cpus: "${READER_CPUS:-0.75}"
     ports:
-      - "${READER_PORT:-8085}:8080"
+      - "${READER_BIND:-0.0.0.0}:${READER_PORT:-8085}:8080"
+    environment:
+      READER_PUBLIC_URL: "${READER_PUBLIC_URL:-}"
+      READER_TRUST_PROXY: "${READER_TRUST_PROXY:-0}"
+      READER_SETUP_TOKEN: "${READER_SETUP_TOKEN:-}"
+      READER_GOOGLE_CLIENT_ID: "${READER_GOOGLE_CLIENT_ID:-}"
+      READER_GOOGLE_CLIENT_SECRET: "${READER_GOOGLE_CLIENT_SECRET:-}"
     volumes:
       - type: bind
         source: "${CALIBRE_LIBRARY:?Set CALIBRE_LIBRARY to the host folder containing metadata.db}"

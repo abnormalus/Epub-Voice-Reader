@@ -4,7 +4,19 @@ import {readRecentPosition, saveRecentPosition} from './device.js'
 
 const bookId = Number(document.querySelector('#reader').dataset.bookId)
 const api = `/api/books/${bookId}`
+const csrf = document.querySelector('meta[name="csrf-token"]')?.content
+const securityHeaders = csrf ? {'X-CSRF-Token': csrf} : {}
 const resumeDevice = new URLSearchParams(location.search).get('resume') === 'device'
+function readerFetch(url, options) {
+  return fetch(url, options).then(response => {
+    if (response.status === 401) {
+      location.reload()
+      throw new Error('Sign-in required.')
+    }
+    return response
+  })
+}
+
 const progressKey = `epub-reader-progress:${api}`
 const bookmarkStatus = document.querySelector('#bookmark-status')
 const bookmarkList = document.querySelector('#bookmarks')
@@ -81,9 +93,9 @@ function currentPosition() {
 function syncProgress() {
   if (!pendingProgress || !navigator.onLine) return
   const progress = pendingProgress
-  fetch(`${api}/progress`, {
+  readerFetch(`${api}/progress`, {
     method: 'POST',
-    headers: {'Content-Type': 'application/json'},
+    headers: {'Content-Type': 'application/json', ...securityHeaders},
     body: JSON.stringify(progress),
     keepalive: true,
   }).then(response => {
@@ -123,7 +135,7 @@ function showBookmarks() {
     remove.addEventListener('click', async () => {
       remove.disabled = true
       try {
-        const response = await fetch(`${api}/bookmarks/${bookmark.id}`, {method: 'DELETE'})
+        const response = await readerFetch(`${api}/bookmarks/${bookmark.id}`, {method: 'DELETE', headers: securityHeaders})
         if (!response.ok && response.status !== 404) throw new Error()
         book.bookmarks = book.bookmarks.filter(item => item.id !== bookmark.id)
         showBookmarks()
@@ -144,9 +156,9 @@ document.querySelector('#bookmark-form').addEventListener('submit', async event 
   const label = name.value.trim() || chapter.selectedOptions[0].textContent
   bookmarkAdd.disabled = true
   try {
-    const response = await fetch(`${api}/bookmarks`, {
+    const response = await readerFetch(`${api}/bookmarks`, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: {'Content-Type': 'application/json', ...securityHeaders},
       body: JSON.stringify({...currentPosition(), label: label.slice(0, 120)}),
     })
     if (!response.ok) throw new Error()
@@ -182,7 +194,7 @@ function pruneBuffer() {
 async function loadClip(index, signal) {
   if (clips.has(index)) return clips.get(index)
   if (!navigator.onLine) throw new Error('This part has not been buffered. Reconnect to jump there.')
-  const response = await fetch(`${api}/audio/${activeVoice}/${index}`, {
+  const response = await readerFetch(`${api}/audio/${activeVoice}/${index}`, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(60000)])
   })
   if (!response.ok) throw new Error('Could not generate audio.')
@@ -308,7 +320,7 @@ document.querySelector('#find-form').addEventListener('submit', async event => {
   const from = current + (currentPosition().second > 0 ? 1 : 0)
   const params = new URLSearchParams({q: query, from})
   try {
-    const response = await fetch(`${api}/find?${params}`, {signal: AbortSignal.timeout(15000)})
+    const response = await readerFetch(`${api}/find?${params}`, {signal: AbortSignal.timeout(15000)})
     if (!response.ok) throw new Error()
     const {results} = await response.json()
     findStatus.textContent = results.length
@@ -429,7 +441,7 @@ playToggle.addEventListener('click', () => {
 })
 
 try {
-  const response = await fetch(api)
+  const response = await readerFetch(api)
   if (!response.ok) throw new Error('Could not open the book.')
   book = await response.json()
   let local
