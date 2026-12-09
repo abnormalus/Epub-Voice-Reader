@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 192 192">
+  <defs>
+    <linearGradient id="tile" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#166c57"/>
+      <stop offset="1" stop-color="#10352e"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tile)" d="M0 0h192v192H0z"/>
+  <g transform="translate(81 111) rotate(-45)" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#aff5d9" stroke="#aff5d9" stroke-width="5"
+          d="M0-23C-13-33-33-37-50-32v57c17-5 37-1 50 11 13-12 33-16 50-11v-57C33-37 13-33 0-23Z"/>
+    <path fill="#fff9eb"
+          d="M0-23C13-33 33-37 50-32v57c-17-5-37-1-50 11Z"/>
+    <path fill="none" stroke="#1c6a56" stroke-width="4" d="M0-23v57"/>
+    <path fill="none" stroke="#3b8b73" stroke-width="3.5"
+          d="M-37-18c8-1 17 0 25 4m-25 8c8-1 17 0 25 4m-25 8c8-1 17 0 25 4M13-14c8-4 17-5 24-4M13-2c8-4 17-5 24-4M13 10c8-4 17-5 24-4"/>
+  </g>
+  <g transform="translate(123 33)" fill="none" stroke="#fff9eb" stroke-width="4.2"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#fff9eb" d="M2 11h8L21 2v34l-11-9H2Z"/>
+    <path d="M29 11a12 12 0 0 1 0 16M36 5a20 20 0 0 1 0 28"/>
+  </g>
+</svg>

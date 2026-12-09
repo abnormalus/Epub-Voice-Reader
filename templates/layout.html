@@ -4,7 +4,11 @@
   <meta charset="utf-8">
   <meta name="color-scheme" content="light dark">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Epub Voice Reader{% endblock %}</title>
+  <title>{% block title %}Epub Reader{% endblock %}</title>
+  <meta name="apple-mobile-web-app-title" content="Epub Reader">
+  <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch.png') }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icons/reader.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='reader.css') }}">
 </head>
 <body>

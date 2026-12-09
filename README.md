@@ -86,6 +86,12 @@ Use `docker logs kokoro-reader` to inspect startup.
   dark mode, and preferences are saved per browser. Resumed books use
   their saved voice to preserve timing.
 
+## Add to your home screen
+
+Open the library in your phone's browser and choose **Add to Home Screen**.
+The shortcut is named **Epub Reader**. If you already saved an older shortcut,
+remove it and add the updated library again to refresh its name and icon.
+
 ## Storage and settings
 
 | Container path | Host source | Purpose |
