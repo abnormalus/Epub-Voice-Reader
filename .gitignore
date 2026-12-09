@@ -9,3 +9,6 @@ input/
 output/
 *.epub
 .env
+
+reader-data/
+*.sqlite3

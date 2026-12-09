@@ -1,28 +1,8 @@
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Calibre reader</title>
-<style>
-  :root { color-scheme: light dark; font: 100% system-ui; }
-  body { max-width: 36rem; margin: 12vh auto; padding: 0 1.25rem; }
-  h1 { font-family: Georgia, serif; }
-  audio { width: 100%; margin: 1rem 0; }
-  label { display: block; margin: .75rem 0; }
-  select { font: inherit; max-width: 100%; }
-  button { padding: .6rem 1rem; font: inherit; }
-</style>
-<main>
-  <h1 id="title">Calibre reader</h1>
-  <label>Voice <select id="voice" disabled></select></label>
-  <label>Chapter <select id="chapter" disabled></select></label>
-  <button id="start" disabled>Start listening</button>
-  <audio controls hidden></audio>
-  <p id="buffer">Loading book…</p>
-  <p id="status" role="status"></p>
-  <p id="connection" role="status"></p>
-</main>
-<script type="module">
+const api = `/api/books/${document.querySelector('#reader').dataset.bookId}`
+const progressKey = `epub-reader-progress:${api}`
+const bookmarkStatus = document.querySelector('#bookmark-status')
+const bookmarkList = document.querySelector('#bookmarks')
+const bookmarkAdd = document.querySelector('#bookmark-add')
 const audio = document.querySelector('audio')
 const start = document.querySelector('#start')
 const buffer = document.querySelector('#buffer')
@@ -35,7 +15,7 @@ let request
 let retry
 const clips = new Map()
 let book, current = 0, resume = 0, filling = false, started = false
-let lastSaved = 0
+let lastSaved = 0, pendingProgress
 
 function bufferedSeconds() {
   let seconds = 0
@@ -45,10 +25,87 @@ function bufferedSeconds() {
   return Math.max(0, seconds - audio.currentTime)
 }
 
-function save() {
-  if (!clips.has(current)) return
-  localStorage.setItem(book.key, JSON.stringify({current, time: resume || audio.currentTime, voice: voice.value}))
+function currentPosition() {
+  return {clip: current, second: resume || audio.currentTime, voice: voice.value}
 }
+
+function syncProgress() {
+  if (!pendingProgress || !navigator.onLine) return
+  const progress = pendingProgress
+  fetch(`${api}/progress`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(progress),
+    keepalive: true,
+  }).then(response => {
+    if (response.ok && pendingProgress === progress) pendingProgress = undefined
+  }).catch(() => {})
+}
+
+function save(force = false, second) {
+  if (force !== true && !clips.has(current)) return
+  const position = currentPosition()
+  if (second !== undefined) position.second = second
+  pendingProgress = {...position, updated: Date.now()}
+  localStorage.setItem(progressKey, JSON.stringify(pendingProgress))
+  syncProgress()
+}
+
+function showBookmarks() {
+  bookmarkList.replaceChildren()
+  for (const bookmark of book.bookmarks) {
+    const item = document.createElement('li')
+    const jump = document.createElement('button')
+    jump.type = 'button'
+    jump.textContent = bookmark.label
+    jump.addEventListener('click', () => {
+      voice.value = bookmark.voice
+      changePosition(bookmark.clip, bookmark.second)
+    })
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.textContent = 'Delete'
+    remove.setAttribute('aria-label', `Delete bookmark ${bookmark.label}`)
+    remove.addEventListener('click', async () => {
+      remove.disabled = true
+      try {
+        const response = await fetch(`${api}/bookmarks/${bookmark.id}`, {method: 'DELETE'})
+        if (!response.ok && response.status !== 404) throw new Error()
+        book.bookmarks = book.bookmarks.filter(item => item.id !== bookmark.id)
+        showBookmarks()
+        bookmarkStatus.textContent = 'Bookmark deleted.'
+      } catch {
+        bookmarkStatus.textContent = 'Could not delete the bookmark. Try again when connected.'
+        remove.disabled = false
+      }
+    })
+    item.append(jump, remove)
+    bookmarkList.append(item)
+  }
+}
+
+document.querySelector('#bookmark-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  const name = document.querySelector('#bookmark-name')
+  const label = name.value.trim() || chapter.selectedOptions[0].textContent
+  bookmarkAdd.disabled = true
+  try {
+    const response = await fetch(`${api}/bookmarks`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...currentPosition(), label: label.slice(0, 120)}),
+    })
+    if (!response.ok) throw new Error()
+    book.bookmarks.unshift(await response.json())
+    showBookmarks()
+    name.value = ''
+    bookmarkStatus.textContent = 'Bookmark saved.'
+  } catch {
+    bookmarkStatus.textContent = 'Could not save the bookmark. Try again when connected.'
+  } finally {
+    bookmarkAdd.disabled = false
+  }
+})
 
 function showBuffer() {
   const seconds = Math.floor(bufferedSeconds())
@@ -65,7 +122,7 @@ async function fill() {
       let next = current
       while (clips.has(next)) next++
       if (next >= book.clips) break
-      const response = await fetch(`/audio/${voice.value}/${next}`, {
+      const response = await fetch(`${api}/audio/${voice.value}/${next}`, {
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)])
       })
       if (!response.ok) throw new Error('Could not generate audio.')
@@ -104,7 +161,7 @@ function syncChapter() {
   chapter.value = String(book.chapters.findLast(item => item.clip <= current).clip)
 }
 
-function changePosition(index) {
+function changePosition(index, second = 0) {
   request?.abort()
   clearTimeout(retry)
   retry = undefined
@@ -114,9 +171,9 @@ function changePosition(index) {
   audio.removeAttribute('src')
   audio.load()
   current = index
-  resume = 0
+  resume = second
   syncChapter()
-  localStorage.setItem(book.key, JSON.stringify({current, time: 0, voice: voice.value}))
+  save(true)
   showBuffer()
   if (started) {
     status.textContent = 'Preparing audio…'
@@ -137,7 +194,6 @@ audio.addEventListener('ended', () => {
   clips.delete(current)
   current++
   syncChapter()
-  localStorage.setItem(book.key, JSON.stringify({current, time: 0, voice: voice.value}))
   const next = clips.get(current)
   if (next) {
     audio.src = next.url
@@ -147,6 +203,7 @@ audio.addEventListener('ended', () => {
     audio.load()
     status.textContent = 'Preparing the next passage…'
   }
+  save(true, 0)
   showBuffer()
   fill()
 })
@@ -168,6 +225,7 @@ window.addEventListener('online', () => {
   connection.textContent = ''
   clearTimeout(retry)
   retry = undefined
+  syncProgress()
   fill()
 })
 
@@ -179,12 +237,17 @@ start.addEventListener('click', () => {
 })
 
 try {
-  const response = await fetch('/book')
+  const response = await fetch(api)
   if (!response.ok) throw new Error('Could not open the book.')
   book = await response.json()
-  const saved = JSON.parse(localStorage.getItem(book.key) || '{}')
-  current = Math.min(saved.current || 0, book.clips - 1)
-  resume = saved.time || 0
+  const local = JSON.parse(localStorage.getItem(progressKey) || '{}')
+  const saved = (local.updated || 0) > (book.progress?.updated || 0) ? local : book.progress || {}
+  if (saved === local) {
+    pendingProgress = local
+    syncProgress()
+  }
+  current = Math.min(saved.clip || 0, book.clips - 1)
+  resume = saved.second || 0
   const groups = new Map()
   for (const item of book.voices) {
     if (!groups.has(item.group)) {
@@ -195,12 +258,14 @@ try {
     groups.get(item.group).append(new Option(item.label, item.id))
   }
   voice.replaceChildren(...groups.values())
-  const preferred = saved.voice || 'af_heart'
+  const preferred = saved.voice || book.defaultVoice
   if (book.voices.some(item => item.id === preferred)) voice.value = preferred
   chapter.replaceChildren(...book.chapters.map(item => new Option(item.title, item.clip)))
   syncChapter()
   voice.disabled = false
   chapter.disabled = false
+  bookmarkAdd.disabled = false
+  showBookmarks()
   document.querySelector('#title').textContent = book.title
   start.textContent = current > 0 || resume > 0 ? 'Resume listening' : 'Start listening'
   start.disabled = false
@@ -208,5 +273,3 @@ try {
 } catch (error) {
   status.textContent = error.message
 }
-</script>
-</html>

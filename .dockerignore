@@ -1,5 +1,10 @@
 **
 !Dockerfile
 !kokoro_test.py
+!library.py
+!reader_state.py
 !player.py
-!player.html
+!templates/
+!templates/**
+!static/
+!static/**

@@ -1,37 +1,57 @@
 # Epub Voice Reader
 
-A single-book player for Unraid. Put one EPUB in `input/` and the
-`kokoro-v1.0.onnx` and `voices-v1.0.bin` files in `models/`.
+A self-hosted web app for browsing a Calibre library and listening to EPUBs
+with Kokoro. Michael is the default voice. The Voice menu lists all voices
+in the installed pack.
 
-From the folder containing the Dockerfile, run:
+## Unraid setup
+
+Use the Calibre folder that directly contains `metadata.db` and the author's
+book folders. The app reads this library through a read-only mount. Progress
+and bookmarks are saved in a separate SQLite database under `/data`. Everyone
+who uses this LAN instance shares that reading state.
+
+Put the Kokoro assets in `models/`. On a fresh install, download them once
+from the upstream release:
 
 ```sh
+mkdir -p models reader-data
+curl -fL https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx -o models/kokoro-v1.0.onnx
+curl -fL https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin -o models/voices-v1.0.bin
+```
+
+From the source folder, build the image and start the container. Change the
+host library path if your Calibre folder is elsewhere.
+
+```sh
+mkdir -p reader-data
 docker build -t kokoro-reader .
 docker run -d --name kokoro-reader --restart unless-stopped \
   --cpus=0.75 -p 8085:8080 \
   -v "$PWD/models:/models:ro" \
-  -v "$PWD/input:/input:ro" \
+  -v "/mnt/user0/Matt-Nas/Books:/library:ro" \
+  -v "$PWD/reader-data:/data" \
   kokoro-reader
 ```
 
-Open `http://<Unraid-IP>:8085` on your LAN. Start playback to build a
-rolling buffer of about five minutes. The browser keeps downloaded clips
-in memory, plays through connectivity interruptions while they last,
-and refills when it can reach the server. Keep the player page open.
-Resume position is stored in that browser.
+Open `http://<Unraid-IP>:8085` on your LAN. This build exposes a shared
+library and reading state without login, so keep it on a trusted network.
 
-The voice dropdown lists every voice in the loaded Kokoro voice pack.
-This prototype reads English text, so voices trained for other languages
-use English pronunciation and may sound less natural.
-Use the voice and chapter dropdowns to switch narration or jump to a chapter
-from the EPUB table of contents. Switching voices restarts the current clip
-because different voices have different timing.
+Search covers Calibre titles, authors, tags, and a text or enumeration custom
+column named Genre or Genres, if present. The Author and Genre or tag filters
+can be combined with search. The library lists books with an EPUB format.
 
-Kokoro inference uses one ONNX CPU thread. Docker's `--cpus=0.75` caps the
-container's CPU budget to 75% of one logical CPU. Adjust it if synthesis
-falls behind playback. The five-minute buffer is filled as quickly as that
-CPU budget allows.
+The player follows the EPUB table of contents, saves progress, and can save,
+open, or delete named bookmarks. The browser keeps a rolling buffer of about
+five minutes while the page is open and refills when it can reach Unraid.
+Resume position is stored on the server, with a browser copy for connection
+interruptions. Bookmarks require a connection to save or delete.
 
-To inspect the container, run `docker logs kokoro-reader`. To replace it
-after a rebuild, run `docker rm -f kokoro-reader` before repeating the
-`docker run` command.
+Kokoro runs with one ONNX CPU thread. Docker's `--cpus=0.75` caps the container
+at 75% of one logical CPU. If synthesis falls behind playback, increase that
+budget. This build uses English pronunciation, including for voice styles
+trained in other languages.
+
+After a rebuild, remove the previous container with `docker rm -f kokoro-reader`
+before repeating the run command. Keep the `reader-data/` mount to retain
+progress and bookmarks. Use `docker logs kokoro-reader` to inspect startup.

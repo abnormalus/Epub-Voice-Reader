@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% block content %}
+<h1>Library</h1>
+<form method="get" class="filters">
+  <label>Search <input name="q" type="search" value="{{ query }}" placeholder="Title, author, or tag" maxlength="200"></label>
+  <label>Author
+    <select name="author">
+      <option value="">All authors</option>
+      {% for name in authors %}<option{% if name == author %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Genre or tag
+    <select name="genre">
+      <option value="">All genres and tags</option>
+      {% for name in genres %}<option{% if name == genre %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Search</button>
+  {% if query or author or genre %}<a href="/">Clear filters</a>{% endif %}
+</form>
+<p class="muted">{{ total }} {{ 'book' if total == 1 else 'books' }}</p>
+{% if books %}
+<ul class="books">
+  {% for book in books %}
+  <li>
+    <a class="book" href="{{ url_for('reader', book_id=book.id) }}">
+      {% if book.has_cover %}<img class="cover" src="{{ url_for('cover', book_id=book.id) }}" alt="" loading="lazy">{% endif %}
+      <span>
+        <strong>{{ book.title }}</strong>
+        {% if book.authors %}<span class="byline">{{ book.authors | join(', ') }}</span>{% endif %}
+        {% if book.genres or book.tags %}<span class="byline">{{ (book.genres or book.tags) | join(' · ') }}</span>{% endif %}
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>No EPUBs match these filters.</p>
+{% endif %}
+{% if pages > 1 %}
+<nav aria-label="Results pages" class="pagination">
+  {% if page > 1 %}<a href="{{ url_for('index', page=page-1, q=query, author=author, genre=genre) }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="{{ url_for('index', page=page+1, q=query, author=author, genre=genre) }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

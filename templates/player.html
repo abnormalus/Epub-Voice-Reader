@@ -1,0 +1,27 @@
+{% extends "layout.html" %}
+{% block title %}{{ title }} · Epub Voice Reader{% endblock %}
+{% block content %}
+<section class="reader" id="reader" data-book-id="{{ book_id }}">
+  <a href="/">Back to library</a>
+  <h1 id="title">{{ title }}</h1>
+  <div class="selectors">
+    <label>Voice <select id="voice" disabled></select></label>
+    <label>Chapter <select id="chapter" disabled></select></label>
+  </div>
+  <button id="start" disabled>Start listening</button>
+  <audio controls hidden></audio>
+  <p class="muted" id="buffer">Loading book…</p>
+  <p id="status" role="status"></p>
+  <p id="connection" role="status"></p>
+  <section aria-labelledby="bookmark-heading">
+    <h2 id="bookmark-heading">Bookmarks</h2>
+    <form id="bookmark-form">
+      <label>Bookmark name <input id="bookmark-name" maxlength="120" placeholder="Optional"></label>
+      <button id="bookmark-add" disabled>Save bookmark</button>
+    </form>
+    <p id="bookmark-status" role="status"></p>
+    <ul id="bookmarks"></ul>
+  </section>
+</section>
+<script type="module" src="{{ url_for('static', filename='player.js') }}"></script>
+{% endblock %}
