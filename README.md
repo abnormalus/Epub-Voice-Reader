@@ -31,7 +31,7 @@ docker build -t kokoro-reader .
 docker run -d --name kokoro-reader --restart unless-stopped \
   --cpus=0.75 -p 8085:8080 \
   -v "$PWD/models:/models:ro" \
-  -v "/mnt/user0/Matt-Nas/Books:/library:ro" \
+  -v "/mnt/user/Books:/library:ro" \
   -v "$PWD/reader-data:/data" \
   kokoro-reader
 ```
@@ -67,3 +67,15 @@ trained in other languages.
 After a rebuild, remove the previous container with `docker rm -f kokoro-reader`
 before repeating the run command. Keep the `reader-data/` mount to retain
 progress and bookmarks. Use `docker logs kokoro-reader` to inspect startup.
+
+## Publishing on Docker Hub
+
+Create a public Docker Hub repository named `epub-voice-reader`. In GitHub
+Actions settings, set the repository variable `DOCKERHUB_USERNAME` and the
+repository secret `DOCKERHUB_TOKEN` with Docker Hub write access. Run the
+**Publish to Docker Hub** workflow from the Actions tab on `main`.
+
+The workflow publishes a Linux x86-64 image. To install it, use
+`<dockerhub-username>/epub-voice-reader:latest` in place of `kokoro-reader`
+in the run command. The model, Calibre library, and reader data mounts are
+still required.
