@@ -62,7 +62,7 @@ def prepare_book(book, revision):
 
 
 voice_groups = {
-    "a": "American English", "b": "British English", "e": "Spanish",
+    "a": "American", "b": "British", "e": "Spanish",
     "f": "French", "h": "Hindi", "i": "Italian", "j": "Japanese",
     "p": "Brazilian Portuguese", "z": "Mandarin Chinese",
 }
@@ -78,6 +78,14 @@ session = onnxruntime.InferenceSession(
 engine = Kokoro.from_session(session, str(models / "voices-v1.0.bin"))
 voices = engine.get_voices()
 lock = Lock()
+
+
+def voice_option(voice):
+    prefix, _, name = voice.partition("_")
+    group = voice_groups.get(prefix[:1], "Other")
+    gender = {"f": "Female", "m": "Male"}.get(prefix[1:2], "")
+    label = f"{name.title()} - {group} {gender}".rstrip() if name else voice
+    return {"id": voice, "label": label, "group": group}
 
 
 @lru_cache(maxsize=32)
@@ -157,14 +165,7 @@ def metadata(book_id):
     return jsonify(
         title=record["title"], clips=len(passages), chapters=chapters,
         defaultVoice=DEFAULT_VOICE, progress=progress, bookmarks=bookmarks,
-        voices=[
-            {
-                "id": voice,
-                "label": f"{voice.partition('_')[2].title()} ({voice})",
-                "group": voice_groups.get(voice[0], "Other"),
-            }
-            for voice in voices
-        ],
+        voices=[voice_option(voice) for voice in voices],
     )
 
 
