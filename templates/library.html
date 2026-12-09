@@ -24,8 +24,11 @@
   {% for book in books %}
   <li>
     <a class="book" href="{{ url_for('reader', book_id=book.id) }}">
-      {% if book.has_cover %}<img class="cover" src="{{ url_for('cover', book_id=book.id) }}" alt="" loading="lazy">{% endif %}
-      <span>
+      <span class="cover-slot" aria-hidden="true">
+        {% if book.has_cover %}<img class="cover" src="{{ url_for('cover', book_id=book.id) }}" alt="" loading="lazy">
+        {% else %}<span>▤</span>{% endif %}
+      </span>
+      <span class="book-info">
         <strong>{{ book.title }}</strong>
         {% if book.authors %}<span class="byline">{{ book.authors | join(', ') }}</span>{% endif %}
         {% if book.genres or book.tags %}<span class="byline">{{ (book.genres or book.tags) | join(' · ') }}</span>{% endif %}

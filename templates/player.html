@@ -2,8 +2,9 @@
 {% block title %}{{ title }} · Epub Voice Reader{% endblock %}
 {% block content %}
 <section class="reader" id="reader" data-book-id="{{ book_id }}">
-  <a href="/">Back to library</a>
+  <a class="back-link" href="/">← Library</a>
   <h1 id="title">{{ title }}</h1>
+  <div class="player-panel">
   <div class="selectors">
     <label>Voice <select id="voice" disabled></select></label>
     <label>Chapter <select id="chapter" disabled></select></label>
@@ -13,13 +14,17 @@
   <div class="transport" aria-label="Playback navigation" role="group">
     <button id="restart-book" disabled>Restart book</button>
     <button id="restart-chapter" disabled>Restart chapter</button>
-    <button id="back" disabled>Back 30 seconds</button>
-    <button id="forward" disabled>Skip 30 seconds</button>
+    <button id="back" disabled><span aria-hidden="true">↶</span> Back 30s</button>
+    <button id="forward" disabled><span aria-hidden="true">↷</span> Skip 30s</button>
   </div>
-  <p class="muted" id="buffer">Loading book…</p>
+  <div class="buffer-row">
+    <progress id="buffer-meter" max="300" value="0" aria-label="Audio buffered ahead"></progress>
+    <p id="buffer">Loading book…</p>
+  </div>
   <p id="status" role="status"></p>
   <p id="connection" role="status"></p>
-  <section aria-labelledby="bookmark-heading">
+  </div>
+  <section class="bookmark-panel" aria-labelledby="bookmark-heading">
     <h2 id="bookmark-heading">Bookmarks</h2>
     <form id="bookmark-form">
       <label>Bookmark name <input id="bookmark-name" maxlength="120" placeholder="Optional"></label>

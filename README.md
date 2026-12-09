@@ -46,8 +46,9 @@ the saved position when a book is reopened. If the browser blocks autoplay,
 press Play. Use Restart book, Restart chapter, or the 30-second jump buttons
 to navigate independently of clip boundaries. The player keeps recent audio
 for backward jumps during connection interruptions. You can also save, open,
-or delete named bookmarks. The browser keeps a rolling buffer of about
-five minutes while the page is open and refills when it can reach Unraid.
+or delete named bookmarks. The browser keeps a rolling buffer around the playhead, targeting two minutes
+behind and five minutes ahead. It drops clips outside that window and
+refills when it can reach Unraid. A clip crossing an edge is kept whole.
 Resume position is stored on the server, with a browser copy for connection
 interruptions. Bookmarks require a connection to save or delete.
 

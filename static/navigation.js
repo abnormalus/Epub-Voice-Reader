@@ -15,3 +15,18 @@ export async function offsetPosition(position, offset, count, durationFor) {
     clip++
   }
 }
+
+// Keep whole clips that intersect the rolling window.
+export function bufferWindow(clips, current, second, behind, ahead) {
+  let first = current
+  let backward = second
+  while (backward < behind && clips.has(first - 1)) {
+    backward += clips.get(--first).duration
+  }
+  let last = current - 1
+  let forward = -second
+  while (forward < ahead && clips.has(last + 1)) {
+    forward += clips.get(++last).duration
+  }
+  return {first, last, forward: Math.max(0, forward)}
+}

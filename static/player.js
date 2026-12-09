@@ -1,4 +1,4 @@
-import {offsetPosition} from './navigation.js'
+import {bufferWindow, offsetPosition} from './navigation.js'
 
 const api = `/api/books/${document.querySelector('#reader').dataset.bookId}`
 const progressKey = `epub-reader-progress:${api}`
@@ -12,7 +12,8 @@ const status = document.querySelector('#status')
 const connection = document.querySelector('#connection')
 const voice = document.querySelector('#voice')
 const chapter = document.querySelector('#chapter')
-const target = 300
+const ahead = 300
+const behind = 120
 let request, jumpRequest
 let retry
 const clips = new Map()
@@ -27,12 +28,13 @@ function updateTransport() {
   back.disabled = forward.disabled = !started || Boolean(jumpRequest)
 }
 
+function playbackWindow() {
+  const second = resume || (audio.getAttribute('src') === clips.get(current)?.url ? audio.currentTime : 0)
+  return bufferWindow(clips, current, second, behind, ahead)
+}
+
 function bufferedSeconds() {
-  let seconds = 0
-  for (let index = current; clips.has(index); index++) {
-    seconds += clips.get(index).duration
-  }
-  return Math.max(0, seconds - (resume || audio.currentTime))
+  return playbackWindow().forward
 }
 
 function currentPosition() {
@@ -118,8 +120,9 @@ document.querySelector('#bookmark-form').addEventListener('submit', async event 
 })
 
 function showBuffer() {
-  const seconds = Math.floor(bufferedSeconds())
-  buffer.textContent = `Buffered ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · Target 5:00`
+  const seconds = Math.min(ahead, Math.floor(bufferedSeconds()))
+  document.querySelector('#buffer-meter').value = seconds
+  buffer.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} buffered ahead`
 }
 
 function discard(index) {
@@ -127,14 +130,10 @@ function discard(index) {
   clips.delete(index)
 }
 
-function pruneHistory() {
-  let seconds = 0
-  let first = current
-  while (seconds < 35 && clips.has(first - 1)) {
-    seconds += clips.get(--first).duration
-  }
+function pruneBuffer() {
+  const {first, last} = playbackWindow()
   for (const index of clips.keys()) {
-    if (index < first) discard(index)
+    if (index < first || index > last) discard(index)
   }
 }
 
@@ -169,12 +168,12 @@ function playCurrent() {
 }
 
 async function fill() {
-  if (filling || jumpRequest || retry || !navigator.onLine || !started || bufferedSeconds() >= target) return
+  if (filling || jumpRequest || retry || !navigator.onLine || !started || bufferedSeconds() >= ahead) return
   filling = true
   const controller = new AbortController()
   request = controller
   try {
-    while (!controller.signal.aborted && bufferedSeconds() < target) {
+    while (!controller.signal.aborted && bufferedSeconds() < ahead) {
       let next = current
       while (clips.has(next)) next++
       if (next >= book.clips) break
@@ -213,7 +212,7 @@ function changePosition(index, second = 0, preserveBuffer = false) {
   audio.load()
   current = index
   resume = second
-  pruneHistory()
+  pruneBuffer()
   syncChapter()
   save(true, second)
   showBuffer()
@@ -267,7 +266,7 @@ audio.addEventListener('ended', () => {
   current++
   resume = 0
   autoplay = true
-  pruneHistory()
+  pruneBuffer()
   syncChapter()
   if (!playCurrent()) {
     audio.removeAttribute('src')
@@ -279,9 +278,10 @@ audio.addEventListener('ended', () => {
   fill()
 })
 audio.addEventListener('timeupdate', () => {
+  if (!jumpRequest) pruneBuffer()
   showBuffer()
   // Refill in batches so hovering around the target does not trigger constant fetches.
-  if (bufferedSeconds() < target - 10) fill()
+  if (bufferedSeconds() < ahead - 10) fill()
   if (Date.now() - lastSaved > 2000) {
     save()
     lastSaved = Date.now()

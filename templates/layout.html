@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Epub Voice Reader{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='reader.css') }}">
 </head>
 <body>
-  <header class="site-header"><a href="/">Epub Voice Reader</a></header>
+  <header class="site-header"><a href="/"><span class="brand-icon" aria-hidden="true">▤</span> Epub Voice Reader</a></header>
   <main>{% block content %}{% endblock %}</main>
 </body>
 </html>
